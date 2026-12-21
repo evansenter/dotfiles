@@ -25,3 +25,6 @@ home/.config/zellij/layouts/saved-layout.kdl
 # claude.ai account skills synced by Claude Code (lands here because
 # ~/.claude/skills is symlinked into the repo)
 home/.claude/skills/synced/
+
+# Skills Claude Code has removed or replaced (same symlink reason)
+home/.claude/skills/.trash/

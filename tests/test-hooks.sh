@@ -936,63 +936,6 @@ test_statusline_client_id_lookup() {
 }
 
 # ============================================================================
-# tmux-status.sh tests
-# ============================================================================
-
-# Mock tmux for testing
-setup_mock_tmux() {
-    cat > "$TEST_TMP/bin/tmux" << 'MOCK_TMUX'
-#!/bin/bash
-# Mock tmux for testing tmux-status.sh hook
-
-case "$1" in
-    display-message)
-        # Parse -t and -p flags
-        target=""
-        format=""
-        while [[ $# -gt 1 ]]; do
-            case "$2" in
-                -t) target="$3"; shift 2 ;;
-                -p) shift ;;  # Print flag
-                *) format="$2"; shift ;;
-            esac
-        done
-        # Return mock values based on format
-        case "$format" in
-            '#{window_id}') echo "@1" ;;
-            '#{pane_current_path}') echo "/home/user/projects/test-project" ;;
-            '#{b:pane_current_path}') echo "test-project" ;;
-            *) echo "" ;;
-        esac
-        ;;
-    set-window-option)
-        # Accept and ignore - just verify we don't crash
-        exit 0
-        ;;
-    rename-window)
-        # Echo the new name to verify it was called correctly
-        # Parse -t flag and name
-        while [[ $# -gt 1 ]]; do
-            case "$2" in
-                -t) shift 2 ;;  # Skip target
-                *) echo "RENAMED: $2"; shift ;;
-            esac
-        done
-        ;;
-    *)
-        echo "Unknown tmux command: $1" >&2
-        exit 1
-        ;;
-esac
-MOCK_TMUX
-    chmod +x "$TEST_TMP/bin/tmux"
-}
-
-test_tmux_status_syntax() {
-    bash -n "$HOOKS_DIR/tmux-status.sh"
-}
-
-# ============================================================================
 # wake-state.sh — the RFC #122 idle gate
 #
 # The bridge injects a wake prompt into a session's terminal pane only while
@@ -1106,7 +1049,7 @@ test_session_start_clears_stale_busy_marker() {
 }
 
 test_wake_state_missing_argument_writes_nothing() {
-    # zj-status.sh/tmux-status.sh default a missing arg to "waiting", which is
+    # zj-status.sh defaults a missing arg to "waiting", which is
     # fine for a status bar. Here the argument decides whether a wake may be
     # injected, so defaulting a MISSING one to "idle" would fail OPEN — a
     # miswiring silently disables the gate and lets a wake land mid-turn.
@@ -1185,81 +1128,6 @@ test_session_end_clears_pane_mapping() {
         PATH="$TEST_TMP/bin:$PATH" bash "$HOOKS_DIR/session-end.sh" >/dev/null 2>&1
 
     grep -q "panes clear --session-id sid-abc" "$(cli_calls_log)"
-}
-
-test_tmux_status_graceful_no_tmux_env() {
-    # Without TMUX env var, should exit silently
-    local output
-    local exit_code=0
-    output=$(echo "" | env -u TMUX -u TMUX_PANE bash "$HOOKS_DIR/tmux-status.sh" working 2>&1) || exit_code=$?
-
-    # Should exit cleanly with no output
-    [[ $exit_code -eq 0 ]] && [[ -z "$output" ]]
-}
-
-test_tmux_status_graceful_no_pane_id() {
-    # With TMUX but no TMUX_PANE, should exit silently
-    local output
-    local exit_code=0
-    # Use env -i to clear all environment, then set only what we need
-    output=$(echo "" | env -i PATH="$PATH" HOME="$HOME" TMUX="/tmp/tmux-test" bash "$HOOKS_DIR/tmux-status.sh" working 2>&1) || exit_code=$?
-
-    # Should exit cleanly with no output
-    [[ $exit_code -eq 0 ]] && [[ -z "$output" ]]
-}
-
-test_tmux_status_working_state() {
-    setup_mock_tmux
-
-    local output
-    local exit_code=0
-    output=$(echo "" | env TMUX="/tmp/tmux-test" TMUX_PANE="%0" bash "$HOOKS_DIR/tmux-status.sh" working 2>&1) || exit_code=$?
-
-    # Should rename window with hourglass emoji
-    [[ $exit_code -eq 0 ]] && [[ "$output" == *"⏳ test-project"* ]]
-}
-
-test_tmux_status_waiting_state() {
-    setup_mock_tmux
-
-    local output
-    local exit_code=0
-    output=$(echo "" | env TMUX="/tmp/tmux-test" TMUX_PANE="%0" bash "$HOOKS_DIR/tmux-status.sh" waiting 2>&1) || exit_code=$?
-
-    # Should rename window without hourglass emoji
-    [[ $exit_code -eq 0 ]] && [[ "$output" == *"RENAMED: test-project"* ]] && [[ "$output" != *"⏳"* ]]
-}
-
-test_tmux_status_default_waiting() {
-    setup_mock_tmux
-
-    local output
-    local exit_code=0
-    # No state argument = defaults to waiting
-    output=$(echo "" | env TMUX="/tmp/tmux-test" TMUX_PANE="%0" bash "$HOOKS_DIR/tmux-status.sh" 2>&1) || exit_code=$?
-
-    # Should default to waiting state (no hourglass)
-    [[ $exit_code -eq 0 ]] && [[ "$output" == *"RENAMED: test-project"* ]] && [[ "$output" != *"⏳"* ]]
-}
-
-test_tmux_status_consumes_stdin() {
-    setup_mock_tmux
-
-    # Hook should consume stdin without blocking
-    # Use background process with wait to avoid timeout command (not on macOS)
-    local exit_code=0
-    (echo '{"session_id":"test"}' | env -i PATH="$PATH" HOME="$HOME" TMUX="/tmp/tmux-test" TMUX_PANE="%0" bash "$HOOKS_DIR/tmux-status.sh" working >/dev/null 2>&1) &
-    local pid=$!
-    sleep 1
-    if kill -0 "$pid" 2>/dev/null; then
-        # Still running after 1s = stuck on stdin
-        kill "$pid" 2>/dev/null || true
-        exit_code=1
-    else
-        wait "$pid" || exit_code=$?
-    fi
-
-    [[ $exit_code -eq 0 ]]
 }
 
 # ============================================================================
@@ -2194,7 +2062,7 @@ test_drain_directed_respects_stop_hook_active() {
     rm -f "$mark"
 
     local output exit_code=0
-    output=$(MOCK_EVENTS_JSON='{"events":[{"event_id":1,"event_type":"help_needed","payload":"x","channel":"session:sess-1"}]}' \
+    output=$(MOCK_EVENTS_JSON='{"events":[{"id":1,"event_type":"help_needed","payload":"x","channel":"session:sess-1"}]}' \
         MOCK_CONSUME_MARK="$mark" \
         bash -c 'echo "{\"session_id\":\"sess-1\",\"cwd\":\"/tmp\",\"stop_hook_active\":true}" | PATH="'"$(_real_jq_path)"':$PATH" bash "'"$HOOKS_DIR"'/drain-directed-events.sh"' 2>&1) || exit_code=$?
 
@@ -2209,7 +2077,7 @@ test_drain_directed_blocks_on_dm() {
     local mark="$TEST_TMP/consume-dm"
     rm -f "$mark"
 
-    local dm_json='{"events":[{"event_id":7,"event_type":"help_needed","payload":"please review PR #99","channel":"session:sess-1"}]}'
+    local dm_json='{"events":[{"id":7,"event_type":"help_needed","payload":"please review PR #99","channel":"session:sess-1"}]}'
     local dm_text='[7] help_needed (session:sess-1)
     please review PR #99'
 
@@ -2230,6 +2098,28 @@ test_drain_directed_blocks_on_dm() {
     [[ "$(cat "$mark")" == "1" ]]
 }
 
+test_drain_directed_ignores_own_events() {
+    # pre-compact.sh publishes wip_checkpoint to the session's own channel. An
+    # event this session sent is not a DM: no block, no consume.
+    setup_mock_drain_cli
+    local mark="$TEST_TMP/consume-own"
+    rm -f "$mark"
+
+    local own_json='{"events":[{"id":5,"event_type":"wip_checkpoint","payload":"[work:x]","channel":"session:sess-1","session_id":"sess-1"}]}'
+
+    local output exit_code=0
+    output=$(MOCK_EVENTS_JSON="$own_json" \
+        MOCK_CONSUME_MARK="$mark" \
+        bash -c 'echo "{\"session_id\":\"sess-1\",\"cwd\":\"/tmp\"}" | PATH="'"$(_real_jq_path)"':$PATH" bash "'"$HOOKS_DIR"'/drain-directed-events.sh"' 2>&1) || exit_code=$?
+
+    [[ $exit_code -eq 0 ]] && [[ -z "$output" ]] && [[ ! -e "$mark" ]] || return 1
+
+    # The same event from another session is a DM, and shows its real id.
+    output=$(MOCK_EVENTS_JSON="${own_json/\"session_id\":\"sess-1\"/\"session_id\":\"sess-2\"}" \
+        bash -c 'echo "{\"session_id\":\"sess-1\",\"cwd\":\"/tmp\"}" | PATH="'"$(_real_jq_path)"':$PATH" bash "'"$HOOKS_DIR"'/drain-directed-events.sh"' 2>&1) || exit_code=$?
+    [[ $exit_code -eq 0 ]] && [[ "$output" == *"[5] wip_checkpoint"* ]]
+}
+
 test_drain_directed_silent_on_ambient_only() {
     # An ambient event (gotcha_discovered on "all") is NOT directed -> hook must
     # exit 0 silently and must NOT consume (leave it for prompt-events.sh).
@@ -2237,7 +2127,7 @@ test_drain_directed_silent_on_ambient_only() {
     local mark="$TEST_TMP/consume-ambient"
     rm -f "$mark"
 
-    local amb_json='{"events":[{"event_id":3,"event_type":"gotcha_discovered","payload":"watch out","channel":"all"}]}'
+    local amb_json='{"events":[{"id":3,"event_type":"gotcha_discovered","payload":"watch out","channel":"all"}]}'
     local amb_text='[3] gotcha_discovered (all)
     watch out'
 
@@ -2273,7 +2163,7 @@ test_drain_directed_bounded_consume_multi_event() {
     local mark="$TEST_TMP/consume-multi"
     rm -f "$mark"
 
-    local multi_json='{"events":[{"event_id":11,"event_type":"help_needed","payload":"DM me","channel":"session:sess-1"},{"event_id":12,"event_type":"gotcha_discovered","payload":"ambient","channel":"all"}]}'
+    local multi_json='{"events":[{"id":11,"event_type":"help_needed","payload":"DM me","channel":"session:sess-1"},{"id":12,"event_type":"gotcha_discovered","payload":"ambient","channel":"all"}]}'
 
     local output exit_code=0
     output=$(MOCK_EVENTS_JSON="$multi_json" \
@@ -2306,7 +2196,7 @@ test_drain_directed_blocks_on_help_needed_repo() {
     local repo_dir="$TEST_TMP/myrepo"
     mkdir -p "$repo_dir"
 
-    local hn_json='{"events":[{"event_id":9,"event_type":"help_needed","payload":"need a hand","channel":"repo:myrepo"}]}'
+    local hn_json='{"events":[{"id":9,"event_type":"help_needed","payload":"need a hand","channel":"repo:myrepo"}]}'
     local hn_text='[9] help_needed (repo:myrepo)
     need a hand'
 
@@ -2412,16 +2302,6 @@ main() {
     run_test "integration: retry finds session" "test_statusline_retry_finds_session"
     echo ""
 
-    echo "=== tmux-status.sh ==="
-    run_test "syntax check" "test_tmux_status_syntax"
-    run_test "graceful degradation (no TMUX env)" "test_tmux_status_graceful_no_tmux_env"
-    run_test "graceful degradation (no TMUX_PANE)" "test_tmux_status_graceful_no_pane_id"
-    run_test "integration: working state" "test_tmux_status_working_state"
-    run_test "integration: waiting state" "test_tmux_status_waiting_state"
-    run_test "integration: default to waiting" "test_tmux_status_default_waiting"
-    run_test "consumes stdin" "test_tmux_status_consumes_stdin"
-    echo ""
-
     echo "=== wake-state.sh (RFC #122 idle gate) ==="
     run_test "syntax check" "test_wake_state_syntax"
     run_test "busy invokes the CLI" "test_wake_state_busy_invokes_cli"
@@ -2516,6 +2396,7 @@ main() {
     run_test "respects stop_hook_active (loop guard, no consume)" "test_drain_directed_respects_stop_hook_active"
     run_test "blocks on DM (session channel), consumes" "test_drain_directed_blocks_on_dm"
     run_test "blocks on help_needed (repo channel)" "test_drain_directed_blocks_on_help_needed_repo"
+    run_test "ignores events this session sent" "test_drain_directed_ignores_own_events"
     run_test "silent on ambient-only (no consume)" "test_drain_directed_silent_on_ambient_only"
     run_test "silent on no events (no consume)" "test_drain_directed_silent_on_no_events"
     run_test "bounded consume tracks multi-event peeked count" "test_drain_directed_bounded_consume_multi_event"

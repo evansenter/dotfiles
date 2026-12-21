@@ -62,8 +62,8 @@ eb_have_deps() {
 #               intend to consume when bounding to a previously peeked set.
 #
 # Always uses --resume so the server tracks the per-session high-water cursor.
-# JSON output is a top-level object: {"events":[{event_id,event_type,payload,
-# channel}, ...], "next_cursor": ...}. Text output is the CLI's human format.
+# JSON output is a top-level object: {"events":[{id,event_type,payload,
+# channel,session_id}, ...], "next_cursor": ...}. Text output is the CLI's human format.
 # Emits the CLI's stdout on success; empty string on any failure (never errors).
 eb_fetch_events() {
     local session_id="$1" peek="${2:-consume}" format="${3:-text}" order="${4:-asc}" limit="${5:-20}"

@@ -357,7 +357,7 @@ Bootstrap symlinks the whole `hooks/` dir, so `lib/` rides along automatically.
 
 ### Event-bus JSON schema (verified live)
 
-`events --json` returns a **top-level object**: `{"events":[{event_id, event_type, payload, channel}, …], "next_cursor": …}`. The human-readable field is `payload` (not `message`); classification keys on `channel`.
+`events --json` returns a **top-level object**: `{"events":[{id, event_type, payload, channel, session_id}, …], "next_cursor": …}`. The human-readable field is `payload` (not `message`); classification keys on `channel`.
 
 ### Peek / cursor semantics
 

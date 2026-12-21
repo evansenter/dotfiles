@@ -231,9 +231,15 @@ symlink_claude_dir() {
 		return 0
 	fi
 
-	# Remove existing directory/symlink if present
-	if [[ -e "$dest_dir" || -L "$dest_dir" ]]; then
-		rm -rf "$dest_dir"
+	# Replace an old symlink, but keep a real directory: on a machine that ran
+	# Claude Code before bootstrap it holds the user's own skills or commands.
+	if [[ -L "$dest_dir" ]]; then
+		rm -f "$dest_dir"
+	elif [[ -e "$dest_dir" ]]; then
+		local backup
+		backup="$dest_dir.pre-dotfiles-$(date +%Y%m%d%H%M%S)"
+		mv "$dest_dir" "$backup"
+		echo "Moved existing ~/.claude/$dir_name/ to $backup"
 	fi
 
 	ln -s "$src_dir" "$dest_dir"
@@ -406,61 +412,52 @@ install_launch_agents() {
 	fi
 }
 
-# Remove a symlink left behind by a config this repo no longer tracks.
-# Only reclaims links this repo created: a regular file is locally managed
-# (e.g. a hand-rolled gateway config), and so is a symlink the user pointed
-# somewhere else (a synced folder, say) — both must survive. readlink still
-# reports the recorded target for a dangling link, which is the case here.
-remove_legacy_symlink() {
-	local path="$1"
-	local label="$2"
-	local dotfiles_dir
+# Remove dangling symlinks left behind when this repo drops a file or its clone
+# moves. Only reclaims links this repo created: a link whose target still exists
+# is in use, and a dangling link that points anywhere else belongs to the user.
+sweep_dangling_symlinks() {
+	local dotfiles_dir repo_name
 	dotfiles_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-
-	[[ -L "$path" ]] || return 0
-
-	local target rel repo_name reclaim=false
-	target="$(readlink "$path")"
-	rel="${path#"$HOME"/}"
 	repo_name="$(basename "$dotfiles_dir")"
 
-	if [[ "$target" == "$dotfiles_dir/home/"* ]]; then
-		# Points into this checkout.
-		reclaim=true
-	elif [[ ! -e "$path" && "$target" == */"$repo_name"/home/"$rel" ]]; then
-		# The link records wherever the clone lived when it was created, so a
-		# checkout that has since moved no longer matches the prefix above. A
-		# dangling link still carrying <repo-dir>/home/<relpath> is one of ours.
-		# Requiring the repo directory name keeps an unreachable user path out:
-		# a link into a detached volume is dangling too, but would have to sit
-		# at .../<repo-dir>/home/<relpath> to be mistaken for a moved clone.
-		reclaim=true
-	fi
+	# Look in ~ itself, then in the directories this repo links into. .openclaw and
+	# .hermes are no longer mirrored under home/, but older machines have them.
+	local roots=() dir
+	for dir in .bin .claude .config .gemini .hermes .local/bin .openclaw .ssh .vim; do
+		[[ -d "$HOME/$dir" && ! -L "$HOME/$dir" ]] && roots+=("$HOME/$dir")
+	done
 
-	[[ "$reclaim" == true ]] || return 0
-
-	echo "Removing legacy $label symlink: $path"
-	rm -f "$path"
+	local link target rel
+	while IFS= read -r -d '' link; do
+		[[ -e "$link" ]] && continue
+		target="$(readlink "$link")"
+		rel="${link#"$HOME"/}"
+		case "$target" in
+			# This checkout.
+			"$dotfiles_dir"/home/*|"$dotfiles_dir"/vendor/*) ;;
+			# A clone that has since moved: the link records its old location. For
+			# home/ the path must mirror the link's own, so an unreachable user
+			# path (a detached volume, say) isn't mistaken for one of ours.
+			*/"$repo_name"/home/"$rel") ;;
+			*/"$repo_name"/vendor/*-catppuccin/*) ;;
+			*) continue ;;
+		esac
+		echo "Removing dangling symlink: $link"
+		rm -f "$link"
+		# Drop the directory too if that emptied it; a no-op otherwise.
+		dir="$(dirname "$link")"
+		[[ "$dir" == "$HOME" ]] || rmdir "$dir" 2>/dev/null || true
+	done < <(
+		find "$HOME" -maxdepth 1 -type l -print0 2>/dev/null
+		[[ ${#roots[@]} -eq 0 ]] || find "${roots[@]}" -maxdepth 4 -type l -print0 2>/dev/null
+	)
 }
 
 cleanup_legacy_configs() {
-	# Configs this repo used to track. Machines bootstrapped earlier still have
-	# symlinks pointing into home/, which no longer holds these files — leaving
-	# dangling links that nothing else would clean up.
-	remove_legacy_symlink "$HOME/.openclaw/openclaw.json" "OpenClaw config"
-	remove_legacy_symlink "$HOME/.config/spotify-player/app.toml" "spotify-player config"
-
-	# Drop directories bootstrap used to scaffold, but only when they're empty —
-	# rmdir is a no-op if personal content is still there.
-	rmdir "$HOME/.openclaw/workspace" 2>/dev/null || true
-	rmdir "$HOME/.openclaw" 2>/dev/null || true
-	rmdir "$HOME/.config/spotify-player" 2>/dev/null || true
-
-	# The iTerm2 dynamic profile, dropped in #320 along with brew-hooks/iterm2.sh
-	# that created this link. remove_legacy_symlink can't take it: that helper only
-	# reclaims targets under "$dotfiles_dir/home/", and this one pointed into
-	# preferences/ — outside the symlink mirror. Only remove it when it's dangling,
-	# so a dynamic profile someone deliberately put here later survives.
+	# The iTerm2 dynamic profile, dropped in #320 along with the hook that created
+	# it. Its link pointed into preferences/, which sweep_dangling_symlinks doesn't
+	# cover. Only remove it when it's dangling, so a dynamic profile someone
+	# deliberately put here later survives.
 	local iterm_dynamic_profile="$HOME/Library/Application Support/iTerm2/DynamicProfiles/dotfiles-profile.json"
 	if [[ -L "$iterm_dynamic_profile" && ! -e "$iterm_dynamic_profile" ]]; then
 		echo "Removing legacy iTerm2 dynamic profile symlink: $iterm_dynamic_profile"
@@ -786,7 +783,7 @@ install_apt_packages() {
 	fi
 
 	# Install bazelisk
-	install_npm_package "bazelisk" "bazelisk" "@aspect/bazelisk"
+	install_npm_package "bazelisk" "bazelisk" "@bazel/bazelisk"
 
 	# Create fd alias (Debian/Ubuntu installs as fdfind)
 	if command -v fdfind >/dev/null 2>&1 && ! command -v fd >/dev/null 2>&1; then
@@ -1233,7 +1230,17 @@ install_claude_mcp_servers() {
 	# Official remote server (the old npx @modelcontextprotocol/server-github
 	# package is deprecated/archived). ${GITHUB_TOKEN} is single-quoted so it's
 	# stored literally — Claude Code expands env placeholders at request time.
-	if ! echo "$mcp_list" | grep -q "github"; then
+	# Replace that old package where it's still registered. Needs GITHUB_TOKEN,
+	# since the old entry may hold the only working token.
+	if echo "$mcp_list" | grep -q '^github:.*server-github'; then
+		if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+			echo "Removing deprecated GitHub MCP server..."
+			claude mcp remove -s user github && mcp_list="$(echo "$mcp_list" | grep -v '^github:' || true)"
+		else
+			echo "  Warning: deprecated GitHub MCP server kept; set GITHUB_TOKEN in ~/.extra and re-run to replace it."
+		fi
+	fi
+	if ! echo "$mcp_list" | grep -q '^github:'; then
 		echo "Installing GitHub MCP server..."
 		# shellcheck disable=SC2016
 		claude mcp add --transport http -s user github https://api.githubcopilot.com/mcp/ --header 'Authorization: Bearer ${GITHUB_TOKEN}'
@@ -1245,7 +1252,7 @@ install_claude_mcp_servers() {
 	fi
 
 	# Install Obsidian MCP server if not configured
-	if ! echo "$mcp_list" | grep -q "obsidian"; then
+	if ! echo "$mcp_list" | grep -q '^obsidian:'; then
 		if is_gateway_host; then
 			install_npm_package "obsidian-mcp-server" "Obsidian MCP Server"
 			claude mcp add --transport http -s user obsidian http://localhost:3010/mcp
@@ -1408,6 +1415,7 @@ sync_dotfiles() {
 	install_launch_agents
 	cleanup_legacy_cron
 	cleanup_legacy_configs
+	sweep_dangling_symlinks
 
 	# Configure NPM registry auth if authenticated with gcloud
 	configure_npm_registry

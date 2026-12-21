@@ -76,23 +76,29 @@ else
 fi
 
 # PEEK new events (non-consuming), JSON for classification, ascending order.
-# JSON shape (verified live): {"events":[{event_id,event_type,payload,channel},...]}.
+# JSON shape (verified live): {"events":[{id,event_type,payload,channel,session_id},...]}.
 PEEKED=$(eb_fetch_events "$SESSION_ID" peek json asc)
 [[ -z "$PEEKED" ]] && exit 0
 
 # Count DIRECTED events:
 #   DIRECTED = channel == "session:<this session_id>"
 #           OR (event_type == "help_needed" AND channel == "repo:<this repo>")
+#   AND the event came from another session. pre-compact.sh publishes its
+#   wip_checkpoint to our own channel, so without this every compaction would
+#   block the next Stop with our own message.
 SESSION_CHANNEL="session:$SESSION_ID"
 REPO_CHANNEL=""
 [[ -n "$REPO" ]] && REPO_CHANNEL="repo:$REPO"
 
 DIRECTED=$(echo "$PEEKED" | jq -r \
-    --arg sc "$SESSION_CHANNEL" --arg rc "$REPO_CHANNEL" '
+    --arg sc "$SESSION_CHANNEL" --arg rc "$REPO_CHANNEL" --arg self "$SESSION_ID" '
       (.events // [])
       | [ .[] | select(
-            (.channel == $sc)
-            or (.event_type == "help_needed" and $rc != "" and .channel == $rc)
+            (.session_id // "") != $self
+            and (
+              (.channel == $sc)
+              or (.event_type == "help_needed" and $rc != "" and .channel == $rc)
+            )
           )
         ] | length' 2>/dev/null || echo 0)
 
@@ -106,7 +112,7 @@ fi
 # (avoids doubled bus traffic and a divergent event set). Format mirrors
 # the CLI's text mode: "[id] type (channel)" + indented payload.
 SUMMARY=$(echo "$PEEKED" | jq -r '
-    (.events // [])[] | "[\(.event_id)] \(.event_type) (\(.channel))\n    \(.payload)"' 2>/dev/null)
+    (.events // [])[] | "[\(.id)] \(.event_type) (\(.channel))\n    \(.payload)"' 2>/dev/null)
 [[ -z "$SUMMARY" ]] && exit 0
 
 PEEKED_COUNT=$(echo "$PEEKED" | jq -r '(.events // []) | length' 2>/dev/null) || exit 0
