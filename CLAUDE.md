@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository Overview
 
-Minimal dotfiles for zsh, git, vim, and tmux. Supports macOS (Homebrew), Debian/Ubuntu (apt), and SteamOS (binary downloads to `~/.local/bin`). Dotfiles in `home/` are symlinked to `~` on install. External themes are git submodules in `vendor/`.
+Minimal dotfiles for zsh, git, vim, and zellij. Supports macOS (Homebrew), Debian/Ubuntu (apt), and SteamOS (binary downloads to `~/.local/bin`). Dotfiles in `home/` are symlinked to `~` on install. External themes are git submodules in `vendor/`.
 
 ## Commands
 

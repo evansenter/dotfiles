@@ -28,7 +28,6 @@ common_subcommands = [
   "kubectl",
   "npm",
   "brew",
-  "tmux",
 ]
 common_prefix = ["sudo"]
 ignored_commands = ["cd", "ls", "la", "lt", "ll", "clear", "exit"]

@@ -16,7 +16,6 @@ brew "jq"                     # JSON processor
 brew "lazygit"                # Git TUI
 brew "ripgrep"                # Fast grep
 brew "shellcheck"             # Shell script linting
-brew "tmux"                   # Terminal multiplexer
 brew "terminal-notifier" if OS.mac?  # macOS notifications
 brew "mas" if OS.mac?               # Mac App Store CLI
 brew "vim"                    # Text editor
