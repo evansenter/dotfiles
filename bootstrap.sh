@@ -382,6 +382,9 @@ install_launch_agents() {
 		install_launch_agent "com.evansenter.obsidian-mcp.plist"
 	fi
 
+	# Trim service logs daily (launchd never rotates them)
+	install_launch_agent "com.evansenter.trim-logs.plist"
+
 	# Install Jellyfin server LaunchAgent (gateway host, from the jellyfin cask)
 	if is_gateway_host && [[ -x /Applications/Jellyfin.app/Contents/MacOS/jellyfin ]]; then
 		install_launch_agent "com.evansenter.jellyfin.plist"

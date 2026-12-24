@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Keep the background services' logs from growing forever.
+#
+# launchd never rotates StandardOutPath/StandardErrorPath, and a service stuck in
+# a restart loop can write 100 MB+. Any log over the limit is cut down to its
+# newest lines. It is rewritten in place, not replaced, because the service still
+# has the file open. Lines written during the rewrite can be lost.
+#
+# Run daily by com.evansenter.trim-logs. Limits can be overridden for testing.
+
+set -euo pipefail
+shopt -s nullglob
+
+max_bytes="${TRIM_LOGS_MAX_BYTES:-20000000}"
+keep_bytes="${TRIM_LOGS_KEEP_BYTES:-5000000}"
+
+tmp="$(mktemp)"
+trap 'rm -f "$tmp"' EXIT
+
+for log in "$HOME"/.local/log/*.{log,out,err,stdout} "$HOME"/.claude/contrib/*/*.{log,out,err,stdout}; do
+    [[ -f "$log" && ! -L "$log" ]] || continue
+    size=$(wc -c < "$log")
+    (( size > max_bytes )) || continue
+    # The first line is usually cut in half, so drop it
+    tail -c "$keep_bytes" "$log" | tail -n +2 > "$tmp"
+    cat "$tmp" > "$log"
+    echo "$(date '+%F %T') trimmed ${log/#$HOME/~} from $size to $(wc -c < "$tmp") bytes"
+done
