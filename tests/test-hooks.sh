@@ -384,8 +384,8 @@ test_session_start_min_level_fallback() {
     # retry with the legacy --exclude denylist and still surface events.
     # The argv file shows both attempts, in order.
     [[ "$output" == *"task_completed"* ]] && \
-    sed -n '1p' "$args_file" | grep -q -- '--min-level' && \
-    sed -n '2p' "$args_file" | grep -q -- '--exclude'
+    grep -q -- '--min-level' <<<"$(sed -n '1p' "$args_file")" && \
+    grep -q -- '--exclude' <<<"$(sed -n '2p' "$args_file")"
 }
 
 # ============================================================================
@@ -807,7 +807,7 @@ test_statusline_session_name() {
 test_statusline_pr_status() {
     # First render has no cached PR data and must not wait for gh; the
     # background call fills the cache for the next one.
-    local root="$TEST_TMP/statusline-pr" output i
+    local root="$TEST_TMP/statusline-pr" output
     mkdir -p "$root" "$TEST_TMP/statusline-bin"
     cat > "$TEST_TMP/statusline-bin/gh" << 'MOCK_GH'
 #!/bin/bash
@@ -822,7 +822,7 @@ MOCK_GH
 
     output=$(run_statusline "$input" "$root" | strip_ansi)
     [[ "$output" == "[tmp]" ]] || return 1
-    for i in {1..30}; do
+    for _ in {1..30}; do
         [[ -s "$root/claude-statusline-gh/o_r_5" ]] && break
         sleep 0.1
     done
@@ -832,7 +832,7 @@ MOCK_GH
     # Once gh fails, the old result must go away instead of looking current
     touch -t 202001010000 "$root/claude-statusline-gh/o_r_5"
     GH_DOWN=1 run_statusline "$input" "$root" >/dev/null
-    for i in {1..30}; do
+    for _ in {1..30}; do
         [[ -s "$root/claude-statusline-gh/o_r_5" ]] || break
         sleep 0.1
     done
@@ -844,7 +844,8 @@ MOCK_GH
 test_statusline_dirty_hides_ci() {
     local root="$TEST_TMP/statusline-dirty" repo="$TEST_TMP/statusline-repo" output
     mkdir -p "$root/claude-statusline-gh" "$repo"
-    local -x PATH="$(_real_jq_path):/usr/bin:$PATH" # real git, not the harness mock
+    local -x PATH="/usr/bin:$PATH" # real git, not the harness mock
+    PATH="$(_real_jq_path):$PATH"
     git -C "$repo" init -q -b issue-42
     echo a > "$repo/f"
     git -C "$repo" add f
@@ -1316,7 +1317,7 @@ MOCK_CLI
     local cache_dir="$TMPDIR/claude-statusline"
 
     echo '{"session_id":"no-display-client","cwd":"/tmp"}' | \
-        bash "$HOOKS_DIR/session-start.sh" 2>&1 >/dev/null
+        bash "$HOOKS_DIR/session-start.sh" >/dev/null 2>&1
 
     # Cache file should NOT be created for empty display_id
     [[ ! -f "$cache_dir/no-display-client" ]]
