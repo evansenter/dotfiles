@@ -670,7 +670,7 @@ install_apt_packages() {
 	echo "Installing packages via apt..."
 	local packages=(
 		bat btop cmake delta direnv eza fd ffmpeg fontconfig
-		gh git jq python3-numpy ripgrep shellcheck testdisk
+		gh git jq python3-numpy ripgrep shellcheck
 		unzip vim watch xclip zoxide
 	)
 	local to_install=()
@@ -724,10 +724,6 @@ install_apt_packages() {
 		if ! command -v scc >/dev/null 2>&1; then
 			echo "Installing scc..."
 			sudo snap install scc
-		fi
-		if ! command -v gradle >/dev/null 2>&1; then
-			echo "Installing gradle..."
-			sudo snap install gradle --classic
 		fi
 	fi
 

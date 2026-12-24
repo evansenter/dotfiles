@@ -37,7 +37,6 @@ brew "uv"                     # Python package manager
 # Build Tools
 brew "bazelisk"               # Bazel wrapper
 brew "cmake"
-brew "gradle"
 brew "sccache"                # Compile cache
 
 # Xcode-dependent (skipped if Xcode not installed)
@@ -53,7 +52,6 @@ brew "numpy"                  # IAP tunnel perf (gcloud)
 # Utilities
 brew "ffmpeg"
 brew "scc"                    # Code line counter
-brew "testdisk"               # Data recovery
 
 # Casks - Dev Tools
 cask "iterm2"                 # Requires: post-install config
