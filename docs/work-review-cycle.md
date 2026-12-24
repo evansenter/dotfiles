@@ -171,7 +171,7 @@ After running `bootstrap.sh` (which sets up the shared components):
    ```
    Use the version from dotfiles as a template. Key: include `Bash(gh pr review:*)` and `Bash(gh api:*)` in allowed tools for native reviews with inline comments.
 
-2. **Add the `CLAUDE_CODE_OAUTH_TOKEN` secret** to the repo (Settings > Secrets > Actions).
+2. **Add the `CLAUDE_CODE_OAUTH_TOKEN` secret** to the repo (Settings > Secrets > Actions). Create it with `claude setup-token`. It lasts a year; `~/.bin/check-review-tokens` warns a month before it expires.
 
 3. **Configure branch protection** on `main`:
    - Require 1 approving review (bot counts)

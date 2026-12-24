@@ -385,6 +385,11 @@ install_launch_agents() {
 	# Trim service logs daily (launchd never rotates them)
 	install_launch_agent "com.evansenter.trim-logs.plist"
 
+	# Warn before GitHub review tokens expire (one machine is enough)
+	if is_gateway_host; then
+		install_launch_agent "com.evansenter.check-review-tokens.plist"
+	fi
+
 	# Install Jellyfin server LaunchAgent (gateway host, from the jellyfin cask)
 	if is_gateway_host && [[ -x /Applications/Jellyfin.app/Contents/MacOS/jellyfin ]]; then
 		install_launch_agent "com.evansenter.jellyfin.plist"
