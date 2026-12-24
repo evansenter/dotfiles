@@ -11,7 +11,6 @@ MCP servers store their data under subdirectories here:
 | Directory | MCP Server | Purpose |
 |-----------|------------|---------|
 | `agent-session-analytics/` | [agent-session-analytics](https://github.com/evansenter/agent-session-analytics) | Session log analysis and workflow insights |
-| `agent-memory-store/` | [agent-memory-store](https://github.com/evansenter/agent-memory-store) | Shared memory for agents |
 | `agent-event-bus/` | [agent-event-bus](https://github.com/evansenter/agent-event-bus) | Cross-session communication and coordination |
 
 ## Scripts
