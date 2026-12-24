@@ -13,11 +13,11 @@ If the `summarize` CLI is installed, use it for URLs, YouTube, PDFs, and audio:
 # Install
 brew install summarize
 
-# Summarize a URL (recommended model: anthropic/claude-sonnet-5-5)
-summarize "https://example.com/article" --model anthropic/claude-sonnet-5-5
+# Summarize a URL (cli/claude/sonnet = the current Sonnet, through Claude Code)
+summarize "https://example.com/article" --model cli/claude/sonnet
 
 # Summarize a PDF
-summarize "/path/to/file.pdf" --model anthropic/claude-sonnet-5-5
+summarize "/path/to/file.pdf" --model cli/claude/sonnet
 
 # Summarize a YouTube video
 summarize "https://youtu.be/dQw4w9WgXcQ" --youtube auto
@@ -35,11 +35,11 @@ summarize "https://example.com" --json
 
 **Configuration:** `~/.summarize/config.json` for default model/preferences.
 
-**Recommended model:** `anthropic/claude-sonnet-5-5` (requires ANTHROPIC_API_KEY). Also supports GEMINI_API_KEY, OPENAI_API_KEY, or XAI_API_KEY.
+**Recommended model:** `cli/claude/sonnet`. It runs through the `claude` CLI, so it follows the `sonnet` alias to the current version and needs no API key. Other providers need their own key: ANTHROPIC_API_KEY (with a full `anthropic/<model-id>`), GEMINI_API_KEY, OPENAI_API_KEY, or XAI_API_KEY.
 
 **Set default model:** Add to `~/.summarize/config.json`:
 ```json
-{"model": "anthropic/claude-sonnet-5-5"}
+{"model": "cli/claude/sonnet"}
 ```
 
 ## Without the CLI

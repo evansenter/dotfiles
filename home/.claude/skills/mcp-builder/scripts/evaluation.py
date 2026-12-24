@@ -18,6 +18,8 @@ from anthropic import Anthropic
 
 from connections import create_connection
 
+MODEL_FAMILIES = ("opus", "sonnet", "haiku", "fable")
+
 EVALUATION_PROMPT = """You are an AI assistant with access to tools.
 
 When given a task, you MUST:
@@ -217,15 +219,27 @@ TASK_TEMPLATE = """
 """
 
 
+def resolve_model(client: Anthropic, model: str) -> str:
+    """Turn a family name such as "sonnet" into its newest model ID; pass full IDs through."""
+    if model not in MODEL_FAMILIES:
+        return model
+    matches = [m for m in client.models.list() if m.id.startswith(f"claude-{model}-")]
+    if not matches:
+        raise ValueError(f"No available Claude model in the '{model}' family")
+    return max(matches, key=lambda m: m.created_at).id
+
+
 async def run_evaluation(
     eval_path: Path,
     connection: Any,
-    model: str = "claude-sonnet-5-5",
+    model: str = "sonnet",
 ) -> str:
     """Run evaluation with MCP server tools."""
     print("🚀 Starting Evaluation")
 
     client = Anthropic()
+    model = resolve_model(client, model)
+    print(f"🤖 Using model {model}")
 
     tools = await connection.list_tools()
     print(f"📋 Loaded {len(tools)} tools from MCP server")
@@ -315,13 +329,13 @@ Examples:
   python evaluation.py -t sse -u https://example.com/mcp -H "Authorization: Bearer token" eval.xml
 
   # Evaluate an HTTP MCP server with custom model
-  python evaluation.py -t http -u https://example.com/mcp -m claude-sonnet-5-5 eval.xml
+  python evaluation.py -t http -u https://example.com/mcp -m opus eval.xml
         """,
     )
 
     parser.add_argument("eval_file", type=Path, help="Path to evaluation XML file")
     parser.add_argument("-t", "--transport", choices=["stdio", "sse", "http"], default="stdio", help="Transport type (default: stdio)")
-    parser.add_argument("-m", "--model", default="claude-sonnet-5-5", help="Claude model to use (default: claude-sonnet-5-5)")
+    parser.add_argument("-m", "--model", default="sonnet", help="Claude family (opus, sonnet, haiku, fable: newest version) or full model ID (default: sonnet)")
 
     stdio_group = parser.add_argument_group("stdio options")
     stdio_group.add_argument("-c", "--command", help="Command to run MCP server (stdio only)")
