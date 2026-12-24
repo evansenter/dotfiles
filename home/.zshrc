@@ -124,6 +124,23 @@ if command -v direnv &>/dev/null; then
 fi
 
 # ==============================================================================
+# Suggestions and syntax highlighting
+# ==============================================================================
+
+# After everything that defines widgets (fzf, atuin); highlighting must come last.
+# Right arrow accepts a suggestion.
+ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=#6c7086' # Catppuccin Mocha overlay0
+for _plugin in zsh-autosuggestions zsh-syntax-highlighting; do
+    for _dir in "${HOMEBREW_PREFIX:-/opt/homebrew}/share" /usr/share; do
+        if [[ -f "$_dir/$_plugin/$_plugin.zsh" ]]; then
+            source "$_dir/$_plugin/$_plugin.zsh"
+            break
+        fi
+    done
+done
+unset _plugin _dir
+
+# ==============================================================================
 # Personal Customizations
 # ==============================================================================
 

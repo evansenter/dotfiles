@@ -685,6 +685,7 @@ install_apt_packages() {
 		bat btop cmake delta direnv eza fd ffmpeg fontconfig
 		gh git jq python3-numpy ripgrep shellcheck
 		unzip vim watch xclip zoxide
+		zsh-autosuggestions zsh-syntax-highlighting
 	)
 	local to_install=()
 	for pkg in "${packages[@]}"; do
