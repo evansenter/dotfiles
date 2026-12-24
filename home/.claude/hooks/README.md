@@ -80,9 +80,7 @@ Session End / Agent Teams
 1. Rename zellij tab to directory name (with worktree format: `repo (branch)`)
 2. Register with event bus using `agent-event-bus-cli`
 3. Fetch recent events (last 20, newest first) using the server-side noise
-   policy (`--min-level info`, agent-event-bus#129); if the installed CLI
-   predates the flag the call fails silently, so the hook falls back once to
-   the legacy client-side `--exclude` denylist (deploy-ordering safety)
+   policy (`--min-level info`, agent-event-bus#129)
 4. If resuming after compaction, restore WIP checkpoint
 
 **Input JSON fields:** `session_id`, `transcript_path`, `cwd`, `permission_mode`, `source`
