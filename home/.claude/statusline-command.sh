@@ -71,13 +71,16 @@ if [[ -n "$pr" && -n "$repo" ]] && command -v gh >/dev/null 2>&1; then
             # `pr checks` keeps only the newest run of each check. It exits non-zero
             # for failing or pending checks, so only `pr view` signals an error; that
             # empties the cache rather than leaving an old result on show.
+            # The time limit keeps calls from piling up on a stalled network.
+            limit=()
+            for t in timeout gtimeout; do command -v $t >/dev/null && limit=($t 10) && break; done
             pr_args=("$pr" -R "$host/$owner/$repo")
-            ci=$(gh pr checks "${pr_args[@]}" --json bucket --jq '
+            ci=$(${limit[@]+"${limit[@]}"} gh pr checks "${pr_args[@]}" --json bucket --jq '
                 map(.bucket) | if length == 0 then "none"
                     elif any(. == "fail" or . == "cancel") then "fail"
                     elif any(. == "pending") then "pending"
                     else "pass" end')
-            if issues=$(gh pr view "${pr_args[@]}" --json body --jq '
+            if issues=$(${limit[@]+"${limit[@]}"} gh pr view "${pr_args[@]}" --json body --jq '
                 [.body // "" | scan("(?i)(?:fixes|closes|resolves|addresses) #([0-9]+)")[0]]
                 | unique | join(" ")'); then
                 printf '%s\n%s\n' "$ci" "$issues" >"$cache.$$"
@@ -89,7 +92,7 @@ if [[ -n "$pr" && -n "$repo" ]] && command -v gh >/dev/null 2>&1; then
     fi
     { read -r ci; read -r issues; } <"$cache" 2>/dev/null
 fi
-[[ -z "$issues" && "$branch" =~ (issue|fix|bug|feat|feature)[-/]([0-9]+) ]] && issues="${BASH_REMATCH[2]}"
+[[ -z "$issues" && "$branch" =~ (issue|fix|bug|feat|feature|closes|resolves)[-/]([0-9]+) ]] && issues="${BASH_REMATCH[2]}"
 
 # The CI result is for the pushed commit, so hide it while there are local changes
 if [[ "$dirty" == false ]]; then
