@@ -17,6 +17,16 @@ Minimal dotfiles for zsh, git, vim, and zellij. Supports macOS (Homebrew), Debia
 git submodule update --init --remote  # Update theme submodules
 ```
 
+## Making Changes
+
+Work in a worktree, and keep the main checkout on a clean `main`. `~` symlinks into the main checkout, so switching its branch or editing files there changes the hooks, settings and shell config of every open session straight away.
+
+```bash
+git fetch && git worktree add -b <branch> .worktrees/<name> origin/main
+```
+
+Don't run `./bootstrap.sh` from a worktree: it would point the symlinks in `~` at that worktree. `make check` is safe there.
+
 ## Quality Gates
 
 ```bash
