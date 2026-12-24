@@ -161,7 +161,7 @@ Session End / Agent Teams
 
 **Actions:** If `cc-status` is executable, `exec` it with stdin and args untouched. Otherwise consume stdin and exit 0 silently. Override the path with `ITERM_CC_STATUS` (used by tests).
 
-**Gotcha:** iTerm2 rewrites `settings.json` when it enables the integration: it reformats the file to `"key" : value` style and adds its own direct `cc-status` entries. If that happens, drop iTerm's entries and keep this guard; `make test-hooks` fails while a direct `iterm2/cc-status` path is in `settings.json`, or if any of the events above loses its guard entry.
+**Gotcha:** iTerm2 rewrites `settings.json` when it enables the integration: it reformats the file to `"key" : value` style and adds its own direct entries (`cc-status`, or `it2 handle-agent-hook` in newer versions, which is what `cc-status` runs, so keeping both reports every event twice). If that happens, drop iTerm's entries and keep this guard; `make test-hooks` fails while either is in `settings.json`, or if any of the events above loses its guard entry.
 
 ---
 

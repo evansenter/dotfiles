@@ -1097,7 +1097,8 @@ test_iterm_cc_status_settings_use_guard() {
     # (a direct path errors on every event on machines without iTerm2),
     # and every event iTerm2 registers on must keep its guard entry
     local settings="$SCRIPT_DIR/../home/.claude/settings.json"
-    ! grep -q 'iterm2/cc-status' "$settings" || return 1
+    # `it2 handle-agent-hook` is what cc-status runs, so it would also report twice
+    ! grep -qE 'iterm2/cc-status|handle-agent-hook' "$settings" || return 1
 
     # Real jq: the harness puts a mock jq first on PATH, which would return
     # nothing here and make this check pass vacuously
