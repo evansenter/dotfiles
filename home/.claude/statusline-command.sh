@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Claude Code status line:
-#   [repo/session]:branch ✓/✗/↻ →#issues ● model context%
+#   [repo]:branch ✓/✗/↻ →#issues ● model context%
 #
 # Claude Code sends the repo, worktree, PR number and context use as JSON on
-# stdin (https://code.claude.com/docs/en/statusline). Two things come from
-# elsewhere: the session name, which session-start.sh caches, and the PR's CI
-# status and linked issues, which a background `gh` call caches.
+# stdin (https://code.claude.com/docs/en/statusline). The PR's CI status and
+# linked issues come from a background `gh` call, which caches them.
 #
 # Try it: echo '{"workspace":{"current_dir":"'"$PWD"'"}}' | ~/.claude/statusline-command.sh
 
@@ -13,18 +12,17 @@ input=$(cat)
 [[ -z "$input" ]] && exit 1
 
 # \x1f, not a tab: `read` merges consecutive tabs, so an empty field would shift the rest
-IFS=$'\x1f' read -r cwd worktree host owner repo pr session_id model context_pct < <(
+IFS=$'\x1f' read -r cwd worktree host owner repo pr model context_pct < <(
     jq -r '[.workspace.current_dir, .workspace.git_worktree,
             .workspace.repo.host, .workspace.repo.owner, .workspace.repo.name,
-            .pr.number, .session_id, (.model.display_name // .model.id),
+            .pr.number, (.model.display_name // .model.id),
             ((.context_window.used_percentage // 0) | floor)]
            | map(. // "" | tostring) | join("\u001f")' <<<"$input" 2>/dev/null
 )
 [[ -z "$cwd" ]] && exit 1
 
 RED=$'\e[31m' GREEN=$'\e[32m' YELLOW=$'\e[33m' BLUE=$'\e[34m'
-MAGENTA=$'\e[35m' CYAN=$'\e[36m' GRAY=$'\e[90m' RESET=$'\e[0m'
-cache_root="${TMPDIR:-/tmp}"
+CYAN=$'\e[36m' GRAY=$'\e[90m' RESET=$'\e[0m'
 
 # link URL TEXT: clickable text (OSC 8), or plain text without a URL or with
 # STATUSLINE_NO_LINKS set (see .exports)
@@ -34,21 +32,12 @@ link() {
 
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }
 
-# --- [repo/session] ---
+# --- [repo] ---
 repo_url=""
 [[ -n "$repo" ]] && repo_url="https://$host/$owner/$repo"
 name="${cwd##*/}"
 [[ -n "$worktree" ]] && name="${repo:-$name} ($worktree)"
-line="[${CYAN}$(link "$repo_url" "$name")${RESET}"
-if [[ -n "$session_id" ]]; then
-    session_name=$(cat "$cache_root/claude-statusline/$session_id" 2>/dev/null)
-    if [[ -n "$session_name" ]]; then
-        line+="/${MAGENTA}${session_name}${RESET}"
-    else
-        line+="/${YELLOW}no-session${RESET}"
-    fi
-fi
-line+="]"
+line="[${CYAN}$(link "$repo_url" "$name")${RESET}]"
 
 # --- git: branch (unless default) and uncommitted changes ---
 branch=$(git -C "$cwd" branch --show-current 2>/dev/null)
@@ -63,7 +52,7 @@ fi
 # delays the line. Touching the file first keeps renders from piling up calls.
 ci="" issues=""
 if [[ -n "$pr" && -n "$repo" ]] && command -v gh >/dev/null 2>&1; then
-    cache_dir="$cache_root/claude-statusline-gh"
+    cache_dir="${TMPDIR:-/tmp}/claude-statusline-gh"
     cache="$cache_dir/${owner//\//_}_${repo}_${pr}"
     if (($(date +%s) - $(mtime "$cache") >= 30)); then
         mkdir -p "$cache_dir" && chmod 700 "$cache_dir" && touch "$cache"
