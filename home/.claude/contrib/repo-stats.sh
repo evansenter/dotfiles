@@ -16,7 +16,7 @@ DAYS=30
 SESSION_STATS=0
 OWNER="evansenter"
 LOCAL_DIR="$HOME/projects"
-DEFAULT_REPOS="dotfiles gemicro agent-event-bus agent-session-analytics rust-genai"
+DEFAULT_REPOS="dotfiles gemicro agent-event-bus agent-session-analytics genai-rs"
 REPOS=""
 
 # Check for scc

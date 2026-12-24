@@ -67,7 +67,7 @@ set -euo pipefail
 
 ### 2. Consume stdin
 
-**Critical:** All hooks MUST consume stdin to avoid broken pipe errors:
+Every hook reads stdin, even if it ignores the input, to avoid broken pipe errors:
 
 ```bash
 # Read stdin (required even if not used)
@@ -243,8 +243,9 @@ Triggers used in this repo:
 - `TaskCreated` / `TaskCompleted` - Task lifecycle (TaskCreate tool; also Agent Teams)
 - `TeammateIdle` - Teammate agent has no work (Agent Teams)
 - `Notification` - Claude Code sends a notification (permission prompts, idle waits, background-agent events)
+- `PreToolUse` / `PostToolUse` / `PermissionRequest` / `StopFailure` / `SubagentStop` - Only `iterm-cc-status.sh`, which forwards status to iTerm2
 
-Claude Code has more (PreToolUse, PostToolUse, PostCompact, StopFailure, MessageDisplay, CwdChanged, FileChanged, PermissionRequest/PermissionDenied, Elicitation…) — check current docs before assuming a trigger doesn't exist.
+Claude Code has more (PostCompact, MessageDisplay, CwdChanged, FileChanged, PermissionDenied, Elicitation…) — check current docs before assuming a trigger doesn't exist.
 
 ## Reference
 
