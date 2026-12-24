@@ -136,11 +136,8 @@ fi
 # Atuin (shell history)
 [[ -f "$HOME/.atuin/bin/env" ]] && source "$HOME/.atuin/bin/env"
 
-# Antigravity
-export PATH="$HOME/.antigravity/antigravity/bin:$PATH"
-
-# Antigravity IDE (installer's ~/.local/bin export omitted — .exports already adds it)
-export PATH="$HOME/.antigravity-ide/antigravity-ide/bin:$PATH"
-
-# Added by Antigravity IDE
-export PATH="/Users/evansenter/.antigravity-ide/antigravity-ide/bin:$PATH"
+# Antigravity (its installer may re-append export lines here; these cover them)
+for _agy_bin in "$HOME/.antigravity/antigravity/bin" "$HOME/.antigravity-ide/antigravity-ide/bin"; do
+    [[ -d "$_agy_bin" ]] && export PATH="$_agy_bin:$PATH"
+done
+unset _agy_bin
