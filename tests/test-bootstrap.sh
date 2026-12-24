@@ -719,7 +719,7 @@ chmod +x "\${@: -1}/scripts/install-push-schedule.sh"
 STUB
     cat > "$stub/make" <<STUB
 #!/bin/bash
-name="\$(basename "\$PWD")"; [[ "\$1" == install-bridge ]] && name+=-bridge
+name="\$(basename "\$PWD")"
 echo "make \$name" >> "$home/calls"
 touch "$home/Library/LaunchAgents/com.evansenter.\$name.plist"
 STUB
@@ -743,7 +743,6 @@ test_setup_server_installs_then_leaves_alone() {
     [[ "$(cat "$home/calls")" == "clone projects/agent-event-bus
 clone projects/agent-session-analytics
 make agent-event-bus
-make agent-event-bus-bridge
 make agent-session-analytics
 push http://localhost:8081/mcp
 serve /agent-event-bus http://localhost:8080

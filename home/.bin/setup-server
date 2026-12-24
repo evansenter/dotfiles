@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Set up this Mac's agent services from scratch, or repair a partial setup.
 #
-# Covers what bootstrap.sh leaves out: the event bus, its bridge, session
-# analytics and the Tailscale paths other machines use. Run bootstrap.sh first.
+# Covers what bootstrap.sh leaves out: the event bus, session analytics
+# and the Tailscale paths other machines use. Run bootstrap.sh first.
 # Safe to run again: anything already in place is left alone, not restarted.
 
 set -euo pipefail
@@ -74,7 +74,6 @@ install_service() {
 }
 
 install_service com.evansenter.agent-event-bus agent-event-bus make install-server
-install_service com.evansenter.agent-event-bus-bridge agent-event-bus make install-bridge
 install_service com.evansenter.agent-session-analytics agent-session-analytics make install-server
 # Not part of install-server: without it, this Mac's own sessions are never recorded
 install_service com.evansenter.agent-session-analytics-push agent-session-analytics \
