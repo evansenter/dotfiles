@@ -23,8 +23,7 @@ Commit outstanding changes and create or update a pull request.
 git status --short
 ```
 
-**Handle edge cases:**
-- **Nothing to commit**: If working tree is clean, inform user: "No changes to commit. Make changes first or run `/pr-review local` to review existing code."
+If the working tree is clean but the branch has commits that aren't pushed or have no PR yet, skip the commit and carry on from step 2. If there is nothing to commit, push, or open a PR for, tell the user: "No changes to commit. Make changes first or run `/pr-review local` to review existing code."
 
 ### 2. Check for Main Drift
 

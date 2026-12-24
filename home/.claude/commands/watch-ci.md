@@ -22,28 +22,23 @@ If PR_NUMBER is omitted, uses the current branch's PR.
    - Otherwise, get current PR with `gh pr view --json number,title -q '.number,.title'`
    - Get repo name: `gh repo view --json name -q .name`
 
-2. Wait for CI checks to exist (avoids race condition after fresh push):
+2. Run the CI check as one background command (Bash tool with `run_in_background: true`). The loop waits for checks to exist, which avoids a race right after a push:
    ```bash
    for i in {1..6}; do
      count=$(gh pr checks <PR_NUMBER> 2>/dev/null | wc -l)
      [ "$count" -gt 0 ] && break
      sleep 5
    done
-   ```
-
-3. Run CI check in background:
-   ```bash
    gh pr checks <PR_NUMBER> --watch --interval 10
    ```
-   Use the Bash tool with `run_in_background: true` parameter.
 
-4. Confirm to user that CI is being monitored and continue with other work.
+3. Confirm to user that CI is being monitored and continue with other work.
 
-5. When you receive a task notification about the background command completing, read the output to check results.
+4. When you receive a task notification about the background command completing, read the output to check results.
 
    If the background watch dies (network drop, token expiry) or the environment can't hold a long-lived watch, fall back to a time-based loop with a long interval: `/loop 5m check gh pr checks <PR_NUMBER>; stop the loop when checks reach a terminal state`. (No foreground `sleep` — see Loops & Automation.)
 
-6. When CI completes:
+5. When CI completes:
    - Notify and broadcast:
      ```
      mcp__agent-event-bus__notify(title="CI", message="CI passed/failed on PR #<PR_NUMBER>")
