@@ -2057,16 +2057,50 @@ test_drain_directed_bounded_consume_multi_event() {
     [[ "$(cat "$mark")" == "2" ]]
 }
 
-test_drain_directed_registered_before_enforce_insight() {
-    # Ordering is load-bearing: one block decision is honored per Stop, and the
-    # drain consumes when it blocks — registered after enforce-insight, a
-    # both-block turn would consume directed events while dropping the reason
-    # that surfaces them. See hooks/README.md "Multi-Stop-hook ordering caveat".
+test_stop_checks_is_only_blocking_stop_hook() {
+    # Hooks for one event run in parallel, so the two blocking checks must be
+    # reached through stop-checks.sh and never registered on their own.
     local settings="$HOOKS_DIR/../settings.json"
-    local drain_line insight_line
-    drain_line=$(grep -n "drain-directed-events.sh" "$settings" | head -1 | cut -d: -f1)
-    insight_line=$(grep -n "enforce-insight-publish.sh" "$settings" | head -1 | cut -d: -f1)
-    [[ -n "$drain_line" && -n "$insight_line" && "$drain_line" -lt "$insight_line" ]]
+    grep -q "hooks/stop-checks.sh" "$settings" &&
+        ! grep -qE "hooks/(drain-directed-events|enforce-insight-publish)\.sh" "$settings"
+}
+
+# Usage: run_stop_checks EVENTS_JSON TRANSCRIPT [CONSUME_MARK]
+run_stop_checks() {
+    printf '{"session_id":"sess-1","cwd":"/tmp","transcript_path":"%s"}' "$2" |
+        MOCK_EVENTS_JSON="$1" MOCK_CONSUME_MARK="${3:-}" PATH="$(_real_jq_path):$PATH" \
+            bash "$HOOKS_DIR/stop-checks.sh" 2>&1
+}
+
+test_stop_checks_combines_reasons() {
+    setup_mock_drain_cli
+    local dm='{"events":[{"id":7,"event_type":"help_needed","payload":"review PR 99","channel":"session:sess-1"}]}'
+    local transcript="$TEST_TMP/stop-checks.jsonl" mark="$TEST_TMP/consume-stop-checks"
+    rm -f "$mark"
+    cat > "$transcript" <<'EOF_T'
+{"type":"user","message":{"role":"user","content":"hi"}}
+{"type":"assistant","message":{"content":[{"type":"text","text":"`★ Insight ─────────`\nfoo"}]}}
+EOF_T
+
+    # Exactly one JSON object carrying both reasons, and the event was consumed
+    run_stop_checks "$dm" "$transcript" "$mark" | "$(_real_jq_path)/jq" -se '
+        length == 1 and .[0].decision == "block"
+        and (.[0].reason | contains("review PR 99") and contains("★ Insight"))' >/dev/null &&
+        [[ -e "$mark" ]]
+}
+
+test_stop_checks_passes_single_reason_through() {
+    setup_mock_drain_cli
+    local dm='{"events":[{"id":7,"event_type":"help_needed","payload":"review PR 99","channel":"session:sess-1"}]}'
+    run_stop_checks "$dm" "/nonexistent.jsonl" | "$(_real_jq_path)/jq" -se '
+        length == 1 and (.[0].reason | contains("review PR 99"))' >/dev/null
+}
+
+test_stop_checks_silent_when_nothing_blocks() {
+    setup_mock_drain_cli
+    local output exit_code=0
+    output=$(run_stop_checks '{"events":[]}' "/nonexistent.jsonl") || exit_code=$?
+    [[ $exit_code -eq 0 && -z "$output" ]]
 }
 
 test_drain_directed_blocks_on_help_needed_repo() {
@@ -2273,7 +2307,12 @@ main() {
     run_test "silent on ambient-only (no consume)" "test_drain_directed_silent_on_ambient_only"
     run_test "silent on no events (no consume)" "test_drain_directed_silent_on_no_events"
     run_test "bounded consume tracks multi-event peeked count" "test_drain_directed_bounded_consume_multi_event"
-    run_test "registered before enforce-insight (block precedence)" "test_drain_directed_registered_before_enforce_insight"
+
+    echo "=== stop-checks.sh ==="
+    run_test "only blocking Stop hook in settings.json" "test_stop_checks_is_only_blocking_stop_hook"
+    run_test "both checks block: one decision, both reasons" "test_stop_checks_combines_reasons"
+    run_test "one check blocks: passed through" "test_stop_checks_passes_single_reason_through"
+    run_test "silent when nothing blocks" "test_stop_checks_silent_when_nothing_blocks"
     run_test "lib keeps client-side --exclude (bounded-consume safety)" "test_eventbus_lib_uses_client_side_exclude"
     echo ""
 

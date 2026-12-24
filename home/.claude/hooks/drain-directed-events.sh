@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stop hook: drain DIRECTED agent-event-bus events that arrived while the
+# Stop check (run by stop-checks.sh): drain DIRECTED agent-event-bus events that arrived while the
 # session was working, so the agent sees DMs / help requests at end-of-turn
 # instead of only on the next human prompt.
 #
@@ -23,17 +23,9 @@
 #   - When there are NO directed events we neither surface nor consume, leaving
 #     everything for prompt-events.sh to pull on the next UserPromptSubmit.
 #
-# Stop-hook ordering / multi-block interaction (ORDERING IS LOAD-BEARING):
-#   Claude Code honors ONE block decision per Stop; a hook cannot observe
-#   whether its own block "won". Because this hook CONSUMES (advances the
-#   shared cursor) when it blocks, it MUST be registered BEFORE any other
-#   blocking Stop hook (enforce-insight-publish.sh) so its block is the one
-#   honored — otherwise the events would be consumed but the surfacing reason
-#   dropped, silently losing the DM/help_needed. Cost of this ordering: on a
-#   turn where both would block, insight enforcement is skipped once (both
-#   hooks exit early on stop_hook_active at the continuation Stop). That is
-#   the accepted trade — a missed best-effort policy nudge beats losing a
-#   directed event. See hooks/README.md "Event-drain architecture".
+# Run by stop-checks.sh, not registered in settings.json: Claude Code runs an
+# event's hooks in parallel, so a second blocking Stop hook could win and drop
+# the events this one has already consumed.
 #
 # NEVER block the session on error: every failure path exits 0.
 

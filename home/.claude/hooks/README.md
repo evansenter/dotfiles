@@ -40,21 +40,15 @@ Session Start
 │      │   - notification.sh          │
 │      │   (surfaces in zjstatus bar) │
 │      │                              │
-│      ├── Stop hooks (run in order): │
-│      │   1. zj-status.sh waiting    │
-│      │   2. drain-directed-events   │
-│      │      (blocks to surface DMs/ │
-│      │       help_needed at idle)   │
-│      │   3. enforce-insight-publish │
-│      │      (blocks if ★ Insight    │
-│      │       without publish_event) │
-│      │   4. wake-state.sh idle      │
-│      │      (never blocks — after   │
-│      │       the blockers so it     │
-│      │       can't affect which     │
-│      │       block decision wins)   │
-│      │   5. iterm-cc-status.sh      │
-│      │      (also on 9 other events)│
+│      ├── Stop hooks (in parallel)   │
+│      │   - zj-status.sh waiting     │
+│      │   - stop-checks.sh           │
+│      │     (the only one that       │
+│      │      blocks: directed events,│
+│      │      unpublished insights)   │
+│      │   - wake-state.sh idle       │
+│      │   - iterm-cc-status.sh       │
+│      │     (also on 9 other events) │
 │      │                              │
 │      ▼                              │
 │  (repeat)                           │
@@ -129,15 +123,13 @@ Session End / Agent Teams
 ---
 
 ### wake-state.sh
-**Trigger:** `UserPromptSubmit` (with arg `busy`), `Stop` (with arg `idle`) — registered **last** in both slots
+**Trigger:** `UserPromptSubmit` (with arg `busy`), `Stop` (with arg `idle`)
 
 **Purpose:** Gate the agent-event-bus re-awakening bridge (RFC #122). The bridge wakes an idle session by typing a fixed prompt into its terminal pane; it injects **only between turns**, keyed on the `<session_id>.busy` marker this hook maintains.
 
 **Why gate at all:** mid-turn injection is *redundant* — `drain-directed-events.sh` already surfaces directed events at end-of-turn — and it is the one window where a permission dialog can be on screen for injected text plus a newline to answer a prompt nobody saw. Gating loses no coverage and removes that case.
 
 **Actions:** `agent-event-bus-cli wake-state busy|idle --session-id <id>`. The session id comes straight from stdin: Claude Code's `session_id` **is** the bus session id, because `session-start.sh` registers with `--client-id` set to it and the bus adopts a `client_id` as its `session_id` verbatim. So this runs on every turn boundary without depending on the bus being reachable.
-
-**Ordering:** last in `Stop`, after `enforce-insight-publish.sh`. This hook never blocks, so its position cannot affect which block decision wins — see [Multi-Stop-hook ordering caveat](#multi-stop-hook-ordering-caveat).
 
 **Known gap:** when a Stop hook *blocks*, the turn continues but this hook has already marked the session idle, so a wake arriving in that window lands mid-turn. Benign — the TUI queues typed text — and unavoidable, since a hook cannot observe another hook's block decision.
 
@@ -163,7 +155,7 @@ Session End / Agent Teams
 ---
 
 ### iterm-cc-status.sh
-**Trigger:** Every event iTerm2's integration registers on — `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PermissionRequest`, `Notification`, `Stop`, `StopFailure`, `SubagentStop`. Always registered last in each event's list.
+**Trigger:** Every event iTerm2's integration registers on — `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PermissionRequest`, `Notification`, `Stop`, `StopFailure`, `SubagentStop`.
 
 **Purpose:** Guard for iTerm2's Claude Code status integration. iTerm2 installs `~/.config/iterm2/cc-status` (a symlink into `iTerm.app`) and writes direct calls to it into `settings.json`. Because `settings.json` is shared across machines, a direct call would fail on every event wherever iTerm2 isn't installed (Linux, SteamOS, other Macs).
 
@@ -241,8 +233,19 @@ Session End / Agent Teams
 
 ---
 
-### enforce-insight-publish.sh
+### stop-checks.sh
 **Trigger:** `Stop`
+
+**Purpose:** The only Stop hook that may block. Runs `enforce-insight-publish.sh`, then `drain-directed-events.sh`, and returns one block decision with both reasons if both have something to say.
+
+Claude Code runs an event's hooks in parallel, so two separately registered blocking hooks can't rely on list order to decide whose block is used. The drain consumes the events it surfaces, so losing that race would lose them. Add any new blocking Stop check here, not to `settings.json`.
+
+**Exit code:** Always 0. A check that fails counts as silent.
+
+---
+
+### enforce-insight-publish.sh
+**Trigger:** `Stop`, through `stop-checks.sh`
 
 **Purpose:** Enforce the "★ Insight → publish_event" rule from global CLAUDE.md. Blocks turn end if the assistant emitted one or more `★ Insight` blocks but made no `mcp__agent-event-bus__publish_event` tool calls in the same turn.
 
@@ -288,7 +291,7 @@ The notify slot is shared with `zj-status.sh` (working/waiting); notifications i
 ---
 
 ### drain-directed-events.sh
-**Trigger:** `Stop`
+**Trigger:** `Stop`, through `stop-checks.sh`
 
 **Purpose:** Surface **directed** event-bus events (DMs to `session:<id>`, or `help_needed` on the session's `repo:<name>` channel) that arrived while the session was working, so the agent acts on them at end-of-turn instead of waiting until the next human prompt. `prompt-events.sh` (UserPromptSubmit) only fires when the human types; a directed event sent to an idle/just-finished session would otherwise sit unseen.
 
@@ -306,7 +309,7 @@ The notify slot is shared with `zj-status.sh` (working/waiting); notifications i
 
 **Exit code:** Always 0. Blocking is signaled via the JSON `decision` field.
 
-See [Event-drain architecture](#event-drain-architecture) for the shared-lib design, cursor/peek semantics, and the multi-Stop-hook ordering caveat.
+See [Event-drain architecture](#event-drain-architecture) for the shared-lib design and cursor/peek semantics.
 
 ---
 
@@ -368,10 +371,6 @@ The bus keeps **one high-water cursor per `session_id`**, shared by both hooks.
 - When it blocks, it surfaces **all** peeked events (directed *and* ambient), because the single shared cursor can't selectively skip the ambient ones. Surfacing ambient alongside directed is lossless and correct.
 - When there are **no directed** events, it neither surfaces nor consumes — everything is left in place for the next `prompt-events.sh` pull on `UserPromptSubmit`. (No directed → no consume → ambient flows normally.)
 
-### Multi-Stop-hook ordering caveat
-
-**Ordering is load-bearing.** Both `drain-directed-events.sh` and `enforce-insight-publish.sh` can emit `{"decision":"block"}`, Claude Code honors **one** block decision per Stop, and a hook cannot observe whether its own block won. Because the drain **consumes** (advances the shared cursor) when it blocks, it is registered **before** `enforce-insight-publish.sh` so its block is the one honored — registered the other way round, a both-block turn would consume the directed events while dropping the reason that surfaces them (silent data loss). The cost of this ordering: on a both-block turn, insight enforcement is skipped once (both hooks exit early on `stop_hook_active` at the continuation Stop) — a missed best-effort policy nudge, accepted in exchange for never losing a directed event. Do not reorder these hooks without revisiting this trade.
-
 ## Writing Hooks
 
 ### Requirements
@@ -421,27 +420,12 @@ env -i PATH="$no_jq_dir" HOME="$HOME" bash "$HOOKS_DIR/your-hook.sh"
 
 ## Configuration
 
-In `settings.json`:
+The registrations live in the `hooks` key of [`settings.json`](../settings.json). Each event holds a list of entries, and every matching hook runs in parallel:
+
 ```json
 {
   "hooks": {
-    "SessionStart": [{ "hooks": [{ "type": "command", "command": "~/.claude/hooks/session-start.sh" }] }],
-    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "~/.claude/hooks/session-end.sh" }] }],
-    "UserPromptSubmit": [{ "hooks": [
-      { "type": "command", "command": "~/.claude/hooks/prompt-events.sh" },
-      { "type": "command", "command": "~/.claude/hooks/zj-status.sh working" }
-    ] }],
-    "Stop": [{ "hooks": [
-      { "type": "command", "command": "~/.claude/hooks/zj-status.sh waiting" },
-      { "type": "command", "command": "~/.claude/hooks/drain-directed-events.sh" },
-      { "type": "command", "command": "~/.claude/hooks/enforce-insight-publish.sh" }
-    ] }],
-    "PreCompact": [{ "hooks": [{ "type": "command", "command": "~/.claude/hooks/pre-compact.sh" }] }],
-    "TeammateIdle": [{ "hooks": [{ "type": "command", "command": "~/.claude/hooks/teammate-idle.sh" }] }],
-    "TaskCreated": [{ "hooks": [{ "type": "command", "command": "~/.claude/hooks/task-created.sh" }] }],
-    "TaskCompleted": [{ "hooks": [{ "type": "command", "command": "~/.claude/hooks/task-completed.sh" }] }],
-    "PostToolUseFailure": [{ "hooks": [{ "type": "command", "command": "~/.claude/hooks/post-tool-failure.sh" }] }],
-    "Notification": [{ "hooks": [{ "type": "command", "command": "~/.claude/hooks/notification.sh" }] }]
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "~/.claude/hooks/session-start.sh" }] }]
   }
 }
 ```

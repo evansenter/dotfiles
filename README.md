@@ -172,7 +172,7 @@ dotfiles/
 │   │   ├── commands/            # Custom slash commands
 │   │   ├── agents/              # Background task agents
 │   │   ├── skills/              # Auto-applied domain expertise
-│   │   ├── contrib/             # Shared scripts for hooks/commands
+│   │   ├── contrib/             # CI review prompt, repo-stats, MCP server data
 │   │   ├── hooks/               # Lifecycle event hooks
 │   │   ├── statusline-command.sh  # Statusline provider script
 │   │   └── settings.json        # Plugins and hook config
@@ -186,6 +186,8 @@ dotfiles/
 │   ├── .vimrc
 │   ├── .zsh_prompt
 │   └── .zshrc
+├── docs/           # Workflow and agent-team guides
+├── tests/          # Hook and bootstrap tests
 ├── vendor/         # Git submodules (themes)
 ├── preferences/    # App config backups
 ├── LaunchAgents/   # macOS LaunchAgent templates

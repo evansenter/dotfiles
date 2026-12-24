@@ -25,7 +25,8 @@ You have context on the work's purpose that automated reviewers lack. Include yo
 ### 1. Summarize Changes
 
 ```bash
-git diff --stat HEAD~1 2>/dev/null || git diff --stat main...HEAD
+BASE=$(git merge-base origin/HEAD HEAD 2>/dev/null || git merge-base origin/main HEAD 2>/dev/null || echo HEAD~1)
+git diff --stat "$BASE"   # whole branch, uncommitted edits included
 ```
 
 Output 2-3 sentence summary of what changed and why.
@@ -49,12 +50,7 @@ Agent(subagent_type="general-purpose",
 
 ### 3. Check Coverage Gaps
 
-Analyze the diff for untested code paths. For each new/modified source file:
-
-1. **Extract functions** - Identify new/modified functions (detect by language patterns)
-2. **Find tests** - Check if corresponding test file exists and contains tests for those functions
-3. **Detect user-facing** - Look for CLI flags, commands, public exports
-4. **Verify examples** - Check for usage examples in README, examples/, or docs
+Check whether the changed behavior has tests, and whether user-facing changes (CLI flags, commands, public exports) have a usage example in the README, `examples/`, or docs.
 
 **Severity:**
 - **Critical** - Security-sensitive code (auth, validation, permissions) without tests
@@ -74,7 +70,8 @@ For significant changes, run examples with debug logging (check CLAUDE.md for fl
 Check if the diff touches security-sensitive patterns:
 
 ```bash
-git diff --name-only main...HEAD 2>/dev/null || git diff --name-only HEAD~1
+BASE=$(git merge-base origin/HEAD HEAD 2>/dev/null || git merge-base origin/main HEAD 2>/dev/null || echo HEAD~1)
+git diff --name-only "$BASE"
 ```
 
 Flag for extra scrutiny if changed files match:
@@ -121,12 +118,7 @@ gh api "repos/${REPO}/issues/${PR_NUM}/comments"                  # general PR c
 
 ### 3. Filter Resolved Items
 
-Check for previous "Feedback Addressed" comments. Parse to identify items under each section:
-- `### Implemented` - Already fixed, do NOT re-present
-- `### Skipped` - Intentionally not fixed, do NOT re-present
-- `### Deferred` - Tracked in issue, do NOT re-present
-
-Items are bullet points starting with `- [`. Match against new feedback by file path and issue text. Only present NEW feedback.
+Check for previous "Feedback Addressed" comments. Items under `### Implemented`, `### Skipped`, or `### Deferred` (bullets starting with `- [`) are settled: match them to the new feedback by file path and issue text, and present only what's new.
 
 ---
 
