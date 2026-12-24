@@ -643,6 +643,36 @@ test_trim_logs_cuts_only_large_logs() {
     return $ok
 }
 
+test_review_token_check_warns_only_when_due() {
+    local home stub ok=0; home=$(mktemp -d); stub="$home/.local/bin"; mkdir -p "$stub"
+    # The script puts ~/.local/bin first, so these stand in for the real tools
+    cat > "$stub/gh" <<'STUB'
+#!/bin/bash
+if [[ "$1" == repo ]]; then printf 'o/%s\n' fresh soon expired abandoned none broken last; exit; fi
+case "$4" in
+    o/fresh) age=100 ;; o/soon) age=340 ;; o/expired) age=367 ;;
+    o/abandoned) age=400 ;; o/last) age=350 ;; o/broken) exit 1 ;;
+    *) echo '[]' | jq -r "${@: -1}"; exit ;;
+esac
+jq -n --argjson age "$age" '[{name: "OTHER", updatedAt: "2020-01-01T00:00:00Z"},
+    {name: "CLAUDE_CODE_OAUTH_TOKEN", updatedAt: (now - $age * 86400 - 60 | todate)}]' | jq -r "${@: -1}"
+STUB
+    printf '#!/bin/bash\necho "$@" >> "%s/bus.calls"\n' "$home" > "$stub/agent-event-bus-cli"
+    chmod +x "$stub/gh" "$stub/agent-event-bus-cli"
+    HOME="$home" bash "$SCRIPT_DIR/../home/.bin/check-review-tokens" >/dev/null 2>&1 || ok=1
+    grep -q 'publish .*soon (25d left), expired (expired), last (15d left)\. Run' "$home/bus.calls" || ok=1
+    grep -q '^notify ' "$home/bus.calls" || ok=1
+    grep -qE 'fresh|abandoned|none|broken' "$home/bus.calls" && ok=1
+
+    # Nothing due: stays silent
+    rm "$home/bus.calls"
+    sed -i.bak 's/fresh soon expired abandoned none broken last/fresh none/' "$stub/gh"
+    HOME="$home" bash "$SCRIPT_DIR/../home/.bin/check-review-tokens" >/dev/null 2>&1 || ok=1
+    [[ ! -e "$home/bus.calls" ]] || ok=1
+    rm -rf "$home"
+    return $ok
+}
+
 # Load the REAL install_launch_agent, but redirect its dotfiles_dir (derived from
 # BASH_SOURCE, which eval can't satisfy) at a fixture tree. Everything else —
 # __HOME__ substitution, the cmp-based idempotency guard, the launchctl reload —
@@ -1069,6 +1099,7 @@ main() {
     run_test "legacy cleanup keeps live iTerm profile link" "test_legacy_cleanup_keeps_live_iterm_profile"
     run_test "legacy cleanup removes the sysload LaunchAgent" "test_legacy_cleanup_removes_sysload_agent"
     run_test "trim-logs cuts only large logs" "test_trim_logs_cuts_only_large_logs"
+    run_test "review token check warns only when due" "test_review_token_check_warns_only_when_due"
     run_test "iTerm snapshot free of dynamic-profile residue" "test_iterm_snapshot_has_no_dynamic_residue"
     echo ""
 
