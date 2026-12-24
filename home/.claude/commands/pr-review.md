@@ -185,7 +185,7 @@ Make sure "Recommended" aligns with your opinion. If you said "Agree", recommend
 
 **Elaborate handling:** Explain the topic in detail, then present the SAME question again (same number) for final decision.
 
-Continue until ALL items have answers, including Suggestions.
+Continue until ALL items have answers, including Suggestions. Exception: from round 3 of a review cycle, follow `/work`'s rule instead. Present only findings that name a concrete failure, and list the rest as skipped in the "Feedback Addressed" comment without asking.
 
 ### 7. Act on Decisions
 

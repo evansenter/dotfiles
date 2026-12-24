@@ -19,13 +19,13 @@ Set up a weekly scheduled loop (Routine) that runs the `audit-*` agents against 
 
 ### Mode: create (no args)
 
-1. **Check for an existing Routine** with CronList. If one named `weekly-audit-<repo>` already exists for this repo, show it and stop — don't create a duplicate.
+1. **Check for an existing Routine** with the `schedule` skill, which manages persistent scheduled tasks. (CronCreate jobs are session-only: they disappear when Claude exits, so they can't hold a weekly audit.) If one named `weekly-audit-<repo>` already exists for this repo, show it and stop — don't create a duplicate.
 
 2. **Pick the audit set.** Default: `audit-docs` and `audit-issues` weekly (cheap, high drift-rate). Ask via AskUserQuestion whether to also include the heavier agents:
    - **Docs + issues (Recommended)** — audit-docs, audit-issues
    - **Full sweep** — adds audit-codebase, audit-tests, audit-workflows
 
-3. **Create the Routine** with CronCreate:
+3. **Create the Routine** with the `schedule` skill:
    - Name: `weekly-audit-<repo>`
    - Schedule: `0 9 * * 1` (Monday 09:00 local)
    - Prompt (self-contained — the fired session starts fresh):
@@ -45,14 +45,14 @@ Set up a weekly scheduled loop (Routine) that runs the `audit-*` agents against 
 
 ### Mode: `status`
 
-Run CronList and show any `weekly-audit-*` Routines: name, cron expression, next run. If none: "No audit Routines scheduled. Run `/schedule-audits` to create one."
+Use the `schedule` skill to list Routines and show any `weekly-audit-*` Routines: name, cron expression, next run. If none: "No audit Routines scheduled. Run `/schedule-audits` to create one."
 
 ### Mode: `off`
 
-Run CronList, find `weekly-audit-<repo>` for the current repo, confirm with the user, then remove it with CronDelete. If not found, say so.
+Use the `schedule` skill to find `weekly-audit-<repo>` for the current repo, confirm with the user, then remove it. If not found, say so.
 
 ## Notes
 
 - Findings flow through issues + event bus, so the next interactive session picks them up via `<recent-events>` — the Routine never needs to interrupt you.
 - Keep the cadence weekly — the schedule is the token-spend control.
-- If the Cron* tools are unavailable (older CC, API-key auth), fall back to telling the user to run `/schedule` interactively with the same prompt.
+- If the `schedule` skill is unavailable (API-key auth), say so and give the user the prompt to schedule themselves.

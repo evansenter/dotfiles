@@ -38,7 +38,7 @@ Session Start
 │      ├── PostToolUseFailure         │
 │      ├── Notification               │
 │      │                              │
-│      ├── Stop hooks (in order)      │
+│      ├── Stop hooks (in parallel)   │
 │      ▼                              │
 │  (repeat)                           │
 └─────────────────────────────────────┘
@@ -52,7 +52,7 @@ Session End / Agent Teams
     └── SessionEnd hook
 ```
 
-The authoritative per-hook lifecycle for THIS repo (which script runs on which trigger, in what order) is `home/.claude/hooks/README.md` — keep that as the source of truth and update it when adding hooks.
+The authoritative per-hook lifecycle for THIS repo (which script runs on which trigger) is `home/.claude/hooks/README.md` — keep that as the source of truth and update it when adding hooks. All hooks matching one event run in parallel, so don't write a hook that depends on running before or after another; put conflicting decisions in one script.
 
 ## Required Patterns
 
@@ -103,7 +103,8 @@ fi
 ### 4. Exit Codes
 
 - `exit 0` - Success (normal completion)
-- Non-zero exits don't block Claude but may show error messages
+- `exit 2` - Blocks on events that support blocking (PreToolUse, UserPromptSubmit, Stop, and others), with stderr as the reason; never use it for an ordinary failure
+- Other non-zero exits don't block Claude but may show error messages
 - Prefer silent `exit 0` for graceful degradation
 
 ## Input JSON Format
@@ -218,7 +219,7 @@ Run `make test-hooks` to test all hooks. Tests verify:
 
 Add new test cases in `tests/test-hooks.sh`.
 
-**Fixture realism.** When writing a regex or string match against transcript content, sample one real `~/.claude/projects/*/<id>.jsonl` message and paste the literal bytes (or `jq -r` output) into the fixture. Don't hand-write the expected format from a mental model — Claude's output styles include details like backtick-wrapped decorators that are easy to miss until production. See `home/.claude/hooks/enforce-insight-publish.sh` and its inline regex comment for the empirical case study: the matcher shipped without backtick support, hook never fired in production until rediscovered via deliberate-violation test.
+**Fixture realism.** When writing a regex or string match against transcript content, sample one real `~/.claude/projects/*/<id>.jsonl` message and paste the literal bytes (or `jq -r` output) into the fixture. Don't hand-write the expected format from a mental model — Claude's output styles include details like backtick-wrapped decorators that are easy to miss until production. See the inline regex comment in `home/.claude/hooks/enforce-insight-publish.sh` for an example, and confirm a blocking hook fires by performing the violation in a real session.
 
 ## Configuration
 

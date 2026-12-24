@@ -11,7 +11,7 @@ If the `summarize` CLI is installed, use it for URLs, YouTube, PDFs, and audio:
 
 ```bash
 # Install
-brew install steipete/tap/summarize
+brew install summarize
 
 # Summarize a URL (recommended model: anthropic/claude-sonnet-5-5)
 summarize "https://example.com/article" --model anthropic/claude-sonnet-5-5
