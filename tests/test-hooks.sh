@@ -49,7 +49,8 @@ run_test() {
 setup_test_env() {
     TEST_TMP=$(mktemp -d)
     export PATH="$TEST_TMP/bin:$PATH"
-    mkdir -p "$TEST_TMP/bin"
+    mkdir -p "$TEST_TMP/bin" "$TEST_TMP/tmp"
+    export TMPDIR="$TEST_TMP/tmp" # keep the hooks away from the caches live sessions use
 
     # Create mock jq that works
     cat > "$TEST_TMP/bin/jq" << 'EOF'
@@ -138,7 +139,6 @@ EOF
 # - register: Returns {session_id, name, client_id, cursor} JSON
 # - events: Returns formatted event list with [id] type (channel) format
 # - unregister: Returns {success, session_id, client_id} JSON
-# - sessions: Returns session list with client_id field (for statusline lookup)
 #
 # Related issues:
 # - https://github.com/evansenter/dotfiles/issues/121 (this RFC)
@@ -249,19 +249,6 @@ case "$1" in
         done
         # Return success response with event_id
         echo '{"event_id":12345,"event_type":"'"$event_type"'","channel":"'"$channel"'"}'
-        ;;
-
-    sessions)
-        # Return session list with client_id (tests statusline lookup)
-        # Note: client_id field is required for statusline lookups
-        # Format matches claude-event-bus#51 (UUID-based session IDs)
-        echo "Active sessions (1):"
-        echo ""
-        echo "  test-fox  dotfiles/main"
-        echo "    repo: dotfiles, machine: test-machine"
-        echo "    client_id: test-client-uuid-1234"
-        echo "    age: 100s"
-        echo "    channels: all, session:test-client-uuid-1234, repo:dotfiles, machine:test-machine"
         ;;
 
     panes | wake-state)
@@ -778,161 +765,105 @@ test_statusline_handles_empty_input() {
     [[ $exit_code -eq 1 ]]
 }
 
+# Usage: run_statusline JSON [CACHE_ROOT]
+# Uses real jq, since the harness mocks it.
+run_statusline() {
+    STATUSLINE_NO_LINKS="${NO_LINKS:-}" TMPDIR="${2:-$TMPDIR}" PATH="$TEST_TMP/statusline-bin:$(_real_jq_path):$PATH" \
+        bash "$STATUSLINE_SCRIPT" <<< "$1" 2>/dev/null
+}
+
+# Drop colors and hyperlinks
+strip_ansi() { sed -E $'s/\e\\]8;;[^\e]*\e\\\\//g; s/\e\\[[0-9;]*m//g'; }
+
 test_statusline_basic_output() {
-    local exit_code=0
-    # Provide complete input including cache token fields to avoid null arithmetic
-    local input='{"workspace":{"current_dir":"/tmp/test"},"context_window":{"current_usage":{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"context_window_size":200000},"model":{"id":"test-model"}}'
-    bash "$STATUSLINE_SCRIPT" <<< "$input" >/dev/null 2>&1 || exit_code=$?
-
-    # Should exit cleanly (not crash) with valid input
-    [[ $exit_code -eq 0 ]]
-}
-
-test_statusline_no_ansi_leak_in_session_name() {
-    # Simulate agent-event-bus-cli output with ANSI codes
-    # This is the bug we're testing for: ANSI codes from agent-event-bus-cli leaking into output
-    local input='{"workspace":{"current_dir":"/tmp/test"},"context_window":{"current_usage":{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"context_window_size":200000},"model":{"id":"test"},"session_id":"test-session"}'
-    local output
-    output=$(bash "$STATUSLINE_SCRIPT" <<< "$input" 2>/dev/null) || true
-
-    # Output should NOT contain raw ANSI parameter sequences like "38;2;153;153;153"
-    # These indicate escape codes leaking without their \e[ prefix
-    if [[ "$output" =~ [0-9]+\;[0-9]+\;[0-9]+\;[0-9]+\;[0-9]+ ]]; then
-        return 1  # Fail - raw ANSI sequence detected
-    fi
-    return 0  # Pass
-}
-
-test_statusline_hyperlinks_closed() {
-    local input='{"workspace":{"current_dir":"/tmp/test"},"context_window":{"current_usage":{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"context_window_size":200000},"model":{"id":"test"}}'
-    local output
-    output=$(bash "$STATUSLINE_SCRIPT" <<< "$input" 2>/dev/null) || true
-
-    # Count hyperlink opens (\e]8;;URL\e\\) and closes (\e]8;;\e\\)
-    # The final LINK_RESET should ensure all hyperlinks are closed
-    # At minimum, output should end with the hyperlink reset sequence
-    [[ "$output" == *$'\e]8;;\e\\'* ]] || [[ -z "$output" ]] || [[ "$output" != *$'\e]8;;http'* ]]
+    local dir="$TEST_TMP/plain-dir" output
+    mkdir -p "$dir"
+    # used_percentage and session_id are absent or null early in a session
+    output=$(run_statusline '{"workspace":{"current_dir":"'"$dir"'"},"context_window":{"used_percentage":null},"model":{"id":"test-model"}}' | strip_ansi)
+    [[ "$output" == "[plain-dir] test-model 0%" ]]
 }
 
 test_statusline_worktree_format() {
-    # Unit test the worktree path parsing logic
-    # Path: /path/to/rust-genai/.worktrees/issue-268 -> "issue-268 (rust-genai)"
-    # We test the bash logic directly since full script has git/gh deps
-    local cwd="/home/user/projects/rust-genai/.worktrees/issue-268"
-    local dir_name="${cwd##*/}"
-
-    # Apply worktree logic from statusline-command.sh
-    if [[ "$cwd" == */.worktrees/* ]]; then
-        local worktree_parent="${cwd%/.worktrees/*}"
-        local repo_name="${worktree_parent##*/}"
-        local worktree_branch="${cwd##*/}"
-        dir_name="${repo_name} (${worktree_branch})"
-    fi
-
-    # Should produce "rust-genai (issue-268)"
-    [[ "$dir_name" == "rust-genai (issue-268)" ]]
-}
-
-test_statusline_graceful_no_jq() {
-    # Statusline requires jq - should fail cleanly without it
-    local MINIMAL_PATH="/bin:/usr/bin"
-    local input='{"workspace":{"current_dir":"/tmp/test"}}'
-    local exit_code=0
-
-    # Run with PATH that may not have jq
-    env -i PATH="$MINIMAL_PATH" HOME="$HOME" bash "$STATUSLINE_SCRIPT" <<< "$input" >/dev/null 2>&1 || exit_code=$?
-
-    # Should exit (either 0 or 1) without crashing
-    [[ $exit_code -eq 0 ]] || [[ $exit_code -eq 1 ]]
-}
-
-test_statusline_graceful_no_git() {
-    # Test behavior when git commands fail (non-git directory)
-    local input='{"workspace":{"current_dir":"/tmp"},"context_window":{"current_usage":{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"context_window_size":200000},"model":{"id":"test"}}'
-    local exit_code=0
-    bash "$STATUSLINE_SCRIPT" <<< "$input" >/dev/null 2>&1 || exit_code=$?
-
-    # Should exit cleanly even in non-git directory
-    [[ $exit_code -eq 0 ]]
-}
-
-test_statusline_graceful_no_gh() {
-    # Test behavior when gh CLI is unavailable or fails
-    # Create a mock gh that always fails
-    local input='{"workspace":{"current_dir":"/tmp"},"context_window":{"current_usage":{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"context_window_size":200000},"model":{"id":"test"}}'
-    local exit_code=0
-
-    # Run in a directory where gh would fail (no repo)
-    bash "$STATUSLINE_SCRIPT" <<< "$input" >/dev/null 2>&1 || exit_code=$?
-
-    # Should exit cleanly even when gh fails
-    [[ $exit_code -eq 0 ]]
-}
-
-test_statusline_graceful_no_event_bus_cli() {
-    # Test with a session_id but agent-event-bus-cli unavailable
-    local input='{"workspace":{"current_dir":"/tmp"},"context_window":{"current_usage":{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"context_window_size":200000},"model":{"id":"test"},"session_id":"test-session"}'
-    local exit_code=0
-
-    # Run with PATH that doesn't include agent-event-bus-cli location
-    PATH="/bin:/usr/bin:/usr/local/bin" bash "$STATUSLINE_SCRIPT" <<< "$input" >/dev/null 2>&1 || exit_code=$?
-
-    # Should exit cleanly and show warning indicator
-    [[ $exit_code -eq 0 ]]
-}
-
-test_statusline_graceful_missing_transcript() {
-    # Test with a non-existent transcript path
-    local input='{"workspace":{"current_dir":"/tmp"},"context_window":{"current_usage":{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"context_window_size":200000},"model":{"id":"test"},"transcript_path":"/nonexistent/path/transcript.jsonl"}'
-    local exit_code=0
-    bash "$STATUSLINE_SCRIPT" <<< "$input" >/dev/null 2>&1 || exit_code=$?
-
-    # Should exit cleanly even with missing transcript
-    [[ $exit_code -eq 0 ]]
-}
-
-test_statusline_graceful_malformed_json() {
-    # Test with malformed JSON input
-    local input='{"workspace":{"current_dir":"/tmp"'  # Missing closing braces
-    local exit_code=0
-    bash "$STATUSLINE_SCRIPT" <<< "$input" >/dev/null 2>&1 || exit_code=$?
-
-    # Should exit (with error) but not crash
-    [[ $exit_code -eq 0 ]] || [[ $exit_code -eq 1 ]]
-}
-
-test_statusline_graceful_null_fields() {
-    # Test with null/missing optional fields
-    local input='{"workspace":{"current_dir":"/tmp"},"context_window":null,"model":null}'
-    local exit_code=0
-    bash "$STATUSLINE_SCRIPT" <<< "$input" >/dev/null 2>&1 || exit_code=$?
-
-    # Should handle null fields gracefully
-    [[ $exit_code -eq 0 ]] || [[ $exit_code -eq 1 ]]
-}
-
-# Integration test: statusline client_id lookup
-# This test verifies the statusline can find sessions by client_id
-# IMPORTANT: This will fail if agent-event-bus-cli doesn't output client_id
-test_statusline_client_id_lookup() {
-    setup_mock_event_bus_cli
-
-    # Clear any cached session lookup
-    rm -rf /tmp/claude-statusline-* 2>/dev/null || true
-
-    # Input with session_id that should match mock's client_id
-    local input='{"workspace":{"current_dir":"/tmp"},"context_window":{"current_usage":{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"context_window_size":200000},"model":{"id":"test"},"session_id":"test-client-uuid-1234"}'
     local output
-    output=$(bash "$STATUSLINE_SCRIPT" <<< "$input" 2>/dev/null) || true
+    output=$(run_statusline '{"workspace":{"current_dir":"/tmp","git_worktree":"issue-268","repo":{"host":"github.com","owner":"o","name":"rust-genai"}},"model":{"id":"m"},"context_window":{"used_percentage":81.7}}')
+    [[ "$output" == *$'\e]8;;https://github.com/o/rust-genai\e\\'* ]] &&
+        [[ "$output" == *$'\e[31m81%'* ]] &&
+        [[ "$(strip_ansi <<< "$output")" == "[rust-genai (issue-268)] m 81%" ]] || return 1
+    # STATUSLINE_NO_LINKS drops the hyperlinks
+    output=$(NO_LINKS=1 run_statusline '{"workspace":{"current_dir":"/tmp","repo":{"host":"github.com","owner":"o","name":"r"}}}')
+    [[ "$output" != *$'\e]8;;'* && "$output" == *tmp* ]]
+}
 
-    # Should find session name via client_id lookup and NOT show [no-session]
-    # The mock returns "test-fox" as the session name
-    if [[ "$output" == *"[no-session]"* ]]; then
-        # This indicates the lookup failed - client_id field might be missing from CLI output
-        return 1
-    fi
-    # Either shows session name or exits gracefully
-    [[ "$output" == *"test-fox"* ]] || [[ -z "$output" ]] || [[ "$output" != *"[no-session]"* ]]
+test_statusline_session_name() {
+    local root="$TEST_TMP/statusline-session" output
+    mkdir -p "$root/claude-statusline"
+    echo "test-fox" > "$root/claude-statusline/sid-1"
+    output=$(run_statusline '{"workspace":{"current_dir":"/tmp"},"session_id":"sid-1"}' "$root" | strip_ansi)
+    [[ "$output" == "[tmp/test-fox]" ]] || return 1
+    output=$(run_statusline '{"workspace":{"current_dir":"/tmp"},"session_id":"sid-2"}' "$root" | strip_ansi)
+    [[ "$output" == "[tmp/no-session]" ]]
+}
+
+test_statusline_pr_status() {
+    # First render has no cached PR data and must not wait for gh; the
+    # background call fills the cache for the next one.
+    local root="$TEST_TMP/statusline-pr" output i
+    mkdir -p "$root" "$TEST_TMP/statusline-bin"
+    cat > "$TEST_TMP/statusline-bin/gh" << 'MOCK_GH'
+#!/bin/bash
+[[ -n "${GH_DOWN:-}" ]] && exit 1
+case "$2" in
+    checks) sleep 1; echo pending; exit 8 ;;
+    view) echo "12 7" ;;
+esac
+MOCK_GH
+    chmod +x "$TEST_TMP/statusline-bin/gh"
+    local input='{"workspace":{"current_dir":"/tmp","repo":{"host":"github.com","owner":"o","name":"r"}},"pr":{"number":5}}'
+
+    output=$(run_statusline "$input" "$root" | strip_ansi)
+    [[ "$output" == "[tmp]" ]] || return 1
+    for i in {1..30}; do
+        [[ -s "$root/claude-statusline-gh/o_r_5" ]] && break
+        sleep 0.1
+    done
+    output=$(run_statusline "$input" "$root" | strip_ansi)
+    [[ "$output" == "[tmp] ↻ →#12,#7" ]] || return 1
+
+    # Once gh fails, the old result must go away instead of looking current
+    touch -t 202001010000 "$root/claude-statusline-gh/o_r_5"
+    GH_DOWN=1 run_statusline "$input" "$root" >/dev/null
+    for i in {1..30}; do
+        [[ -s "$root/claude-statusline-gh/o_r_5" ]] || break
+        sleep 0.1
+    done
+    output=$(run_statusline "$input" "$root" | strip_ansi)
+    rm -rf "$TEST_TMP/statusline-bin"
+    [[ "$output" == "[tmp]" ]]
+}
+
+test_statusline_dirty_hides_ci() {
+    local root="$TEST_TMP/statusline-dirty" repo="$TEST_TMP/statusline-repo" output
+    mkdir -p "$root/claude-statusline-gh" "$repo"
+    local -x PATH="$(_real_jq_path):/usr/bin:$PATH" # real git, not the harness mock
+    git -C "$repo" init -q -b issue-42
+    echo a > "$repo/f"
+    git -C "$repo" add f
+    git -C "$repo" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm x
+    printf 'pass\n\n' > "$root/claude-statusline-gh/o_r_5"
+    local input='{"workspace":{"current_dir":"'"$repo"'","repo":{"host":"github.com","owner":"o","name":"r"}},"pr":{"number":5}}'
+
+    output=$(run_statusline "$input" "$root" | strip_ansi)
+    # gh may be missing on the runner, which hides CI status but nothing else
+    [[ "$output" == "[statusline-repo]:issue-42"*" →#42" ]] || return 1
+    echo b > "$repo/f"
+    output=$(run_statusline "$input" "$root" | strip_ansi)
+    [[ "$output" == "[statusline-repo]:issue-42 →#42 ●" ]]
+}
+
+test_statusline_malformed_input() {
+    local exit_code=0 output
+    output=$(run_statusline '{"workspace":{"current_dir":"/tmp"') || exit_code=$?
+    [[ $exit_code -eq 1 && -z "$output" ]]
 }
 
 # ============================================================================
@@ -953,7 +884,7 @@ test_wake_state_syntax() {
 }
 
 test_wake_state_busy_invokes_cli() {
-    setup_mock_cli
+    setup_mock_event_bus_cli
     reset_cli_calls
 
     echo '{"session_id":"sid-abc"}' | PATH="$TEST_TMP/bin:$PATH" \
@@ -963,7 +894,7 @@ test_wake_state_busy_invokes_cli() {
 }
 
 test_wake_state_idle_invokes_cli() {
-    setup_mock_cli
+    setup_mock_event_bus_cli
     reset_cli_calls
 
     echo '{"session_id":"sid-abc"}' | PATH="$TEST_TMP/bin:$PATH" \
@@ -976,7 +907,7 @@ test_wake_state_unknown_state_does_not_write() {
     # An unknown argument must not be forwarded: "busy" and "idle" are the
     # only two states, and a typo silently marking a session busy forever
     # would make it permanently unwakeable.
-    setup_mock_cli
+    setup_mock_event_bus_cli
     reset_cli_calls
 
     local exit_code=0
@@ -987,7 +918,7 @@ test_wake_state_unknown_state_does_not_write() {
 }
 
 test_wake_state_without_session_id_exits_clean() {
-    setup_mock_cli
+    setup_mock_event_bus_cli
     reset_cli_calls
 
     local exit_code=0
@@ -1008,7 +939,7 @@ test_wake_state_without_cli_exits_clean() {
 }
 
 test_wake_state_consumes_stdin() {
-    setup_mock_cli
+    setup_mock_event_bus_cli
 
     local exit_code=0
     (echo '{"session_id":"sid-abc"}' | PATH="$TEST_TMP/bin:$PATH" \
@@ -1027,7 +958,7 @@ test_session_start_maps_pane() {
     # Without this the bridge resolves every DM for this session to
     # spool-unmapped — which is ALSO the normal outcome for a session on
     # another machine, so a missing mapping never surfaces as an error.
-    setup_mock_cli
+    setup_mock_event_bus_cli
     reset_cli_calls
 
     echo '{"session_id":"sid-abc","cwd":"'"$TEST_TMP"'","source":"startup"}' | \
@@ -1039,7 +970,7 @@ test_session_start_maps_pane() {
 test_session_start_clears_stale_busy_marker() {
     # Reaching SessionStart means no turn is in flight. A marker orphaned by
     # a hard kill would otherwise keep this id gated as busy forever.
-    setup_mock_cli
+    setup_mock_event_bus_cli
     reset_cli_calls
 
     echo '{"session_id":"sid-abc","cwd":"'"$TEST_TMP"'","source":"startup"}' | \
@@ -1053,7 +984,7 @@ test_wake_state_missing_argument_writes_nothing() {
     # fine for a status bar. Here the argument decides whether a wake may be
     # injected, so defaulting a MISSING one to "idle" would fail OPEN — a
     # miswiring silently disables the gate and lets a wake land mid-turn.
-    setup_mock_cli
+    setup_mock_event_bus_cli
     reset_cli_calls
 
     local exit_code=0
@@ -1069,7 +1000,7 @@ test_session_start_maps_pane_when_bus_is_down() {
     # written only on the success path would leave a session started during a
     # bus outage unmapped — and unwakeable — for its entire life, with the bus
     # returning changing nothing until the next restart.
-    setup_mock_cli
+    setup_mock_event_bus_cli
     reset_cli_calls
 
     # Mock CLI whose `register` fails, as an unreachable bus would
@@ -1095,7 +1026,7 @@ test_session_start_compact_preserves_turn_state() {
     # mid-turn. Clearing the marker there would leave the session reading
     # idle for the rest of that turn — reopening exactly the window the gate
     # exists to close. Only the hook knows the source.
-    setup_mock_cli
+    setup_mock_event_bus_cli
     reset_cli_calls
 
     echo '{"session_id":"sid-abc","cwd":"'"$TEST_TMP"'","source":"compact"}' | \
@@ -1108,7 +1039,7 @@ test_session_start_compact_preserves_turn_state() {
 
 test_session_start_startup_clears_turn_state() {
     # The contrast case: a normal start IS between turns.
-    setup_mock_cli
+    setup_mock_event_bus_cli
     reset_cli_calls
 
     echo '{"session_id":"sid-abc","cwd":"'"$TEST_TMP"'","source":"startup"}' | \
@@ -1121,7 +1052,7 @@ test_session_start_startup_clears_turn_state() {
 test_session_end_clears_pane_mapping() {
     # The one failure here with a visible blast radius: a stale mapping has
     # the bridge type its wake prompt into whatever now owns the pane.
-    setup_mock_cli
+    setup_mock_event_bus_cli
     reset_cli_calls
 
     echo '{"session_id":"sid-abc"}' | \
@@ -1355,8 +1286,7 @@ test_session_start_populates_cache() {
     setup_mock_event_bus_cli
 
     # Clear any existing cache
-    local cache_dir="${TMPDIR:-/tmp}/claude-statusline"
-    rm -rf "$cache_dir" 2>/dev/null
+    local cache_dir="$TMPDIR/claude-statusline"
 
     local output
     output=$(echo '{"session_id":"test-client-uuid","cwd":"/tmp/test-repo"}' | \
@@ -1382,63 +1312,13 @@ esac
 MOCK_CLI
     chmod +x "$TEST_TMP/bin/agent-event-bus-cli"
 
-    local cache_dir="${TMPDIR:-/tmp}/claude-statusline"
-    rm -f "$cache_dir/no-display-client" 2>/dev/null
+    local cache_dir="$TMPDIR/claude-statusline"
 
     echo '{"session_id":"no-display-client","cwd":"/tmp"}' | \
         bash "$HOOKS_DIR/session-start.sh" 2>&1 >/dev/null
 
     # Cache file should NOT be created for empty display_id
     [[ ! -f "$cache_dir/no-display-client" ]]
-}
-
-# ============================================================================
-# statusline retry logic tests
-# ============================================================================
-
-test_statusline_retry_finds_session() {
-    # Create a mock CLI that fails twice then succeeds (simulating race condition)
-    # Statusline uses hardcoded $HOME/.local/bin/agent-event-bus-cli, so we use a temp HOME
-    local mock_home="$TEST_TMP/mock-home"
-    mkdir -p "$mock_home/.local/bin"
-
-    local attempt_file="$TEST_TMP/attempt_count"
-    echo "0" > "$attempt_file"
-
-    cat > "$mock_home/.local/bin/agent-event-bus-cli" << MOCK_CLI
-#!/bin/bash
-case "\$1" in
-    sessions)
-        count=\$(cat "$attempt_file")
-        count=\$((count + 1))
-        echo "\$count" > "$attempt_file"
-        if [[ \$count -ge 2 ]]; then
-            echo "Active sessions (1):"
-            echo ""
-            echo "  retry-fox  dotfiles/main"
-            echo "    repo: dotfiles, machine: test"
-            echo "    client_id: retry-test-uuid"
-        fi
-        ;;
-    *) echo '{}' ;;
-esac
-MOCK_CLI
-    chmod +x "$mock_home/.local/bin/agent-event-bus-cli"
-
-    # Clear cache
-    local cache_dir="${TMPDIR:-/tmp}/claude-statusline"
-    rm -f "$cache_dir/retry-test-uuid" 2>/dev/null
-
-    # Note: transcript_path must be non-empty — bash `read` treats consecutive
-    # tabs as one delimiter, so empty transcript_path shifts session_id out
-    local input='{"workspace":{"current_dir":"/tmp"},"context_window":{"current_usage":{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0},"context_window_size":200000},"model":{"id":"test"},"transcript_path":"/tmp/fake.jsonl","session_id":"retry-test-uuid"}'
-    local output
-    # Statusline's complex @tsv jq query needs real jq, not the test mock.
-    # Prepend standard jq locations before $TEST_TMP/bin in PATH.
-    output=$(HOME="$mock_home" PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:$PATH" bash "$STATUSLINE_SCRIPT" <<< "$input" 2>/dev/null) || true
-
-    # Should find session after retry and show name (not warning)
-    [[ "$output" == *"retry-fox"* ]]
 }
 
 # ============================================================================
@@ -2288,18 +2168,11 @@ main() {
     run_test "syntax check" "test_statusline_syntax"
     run_test "handles empty input" "test_statusline_handles_empty_input"
     run_test "basic output" "test_statusline_basic_output"
-    run_test "no ANSI escape leak in session name" "test_statusline_no_ansi_leak_in_session_name"
-    run_test "hyperlinks properly closed" "test_statusline_hyperlinks_closed"
-    run_test "worktree path format" "test_statusline_worktree_format"
-    run_test "graceful degradation (no jq)" "test_statusline_graceful_no_jq"
-    run_test "graceful degradation (no git)" "test_statusline_graceful_no_git"
-    run_test "graceful degradation (no gh)" "test_statusline_graceful_no_gh"
-    run_test "graceful degradation (no agent-event-bus-cli)" "test_statusline_graceful_no_event_bus_cli"
-    run_test "graceful degradation (missing transcript)" "test_statusline_graceful_missing_transcript"
-    run_test "graceful degradation (malformed JSON)" "test_statusline_graceful_malformed_json"
-    run_test "graceful degradation (null fields)" "test_statusline_graceful_null_fields"
-    run_test "integration: client_id lookup" "test_statusline_client_id_lookup"
-    run_test "integration: retry finds session" "test_statusline_retry_finds_session"
+    run_test "worktree name, repo link, context color" "test_statusline_worktree_format"
+    run_test "session name from cache" "test_statusline_session_name"
+    run_test "PR status fetched in the background" "test_statusline_pr_status"
+    run_test "local changes hide CI status" "test_statusline_dirty_hides_ci"
+    run_test "malformed JSON" "test_statusline_malformed_input"
     echo ""
 
     echo "=== wake-state.sh (RFC #122 idle gate) ==="
