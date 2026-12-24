@@ -98,8 +98,9 @@ Files in `home/` are symlinked to `~` by `bootstrap.sh`. This allows version con
 
 **Statusline** (`home/.claude/statusline-command.sh`) - Custom statusline for Claude Code.
 - Format: `[repo/session]:branch ✓/✗/↻ →#issues ● model context%` (CI status hidden when dirty)
-- GitHub API calls (repo URL, PR number, PR body, CI status) are cached in `$TMPDIR/claude-statusline-gh/` with per-call TTLs
-- Session name cached in `$TMPDIR/claude-statusline/` (pre-populated by session-start hook)
+- Repo, worktree, PR number and context % come from Claude Code's stdin JSON
+- CI status and linked issues are fetched by a background `gh` call, cached in `$TMPDIR/claude-statusline-gh/` for 30s
+- Session name comes from `$TMPDIR/claude-statusline/`, written by the session-start hook; `no-session` means that hook couldn't register
 
 **Antigravity (`agy`) Co-existence** (`home/.gemini/`) - Dual-agent support alongside Claude Code:
 - `AGENTS.md` symlinked to `CLAUDE.md` in repository roots for shared repo guidelines
