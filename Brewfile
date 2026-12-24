@@ -3,6 +3,7 @@
 # With existing apps: HOMEBREW_CASK_OPTS="--adopt" brew bundle
 
 # CLI Tools
+brew "actionlint"             # GitHub Actions linting (make lint)
 brew "bat"                    # Cat with syntax highlighting
 brew "btop"                   # System monitor
 brew "eza"                    # Modern ls

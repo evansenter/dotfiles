@@ -73,7 +73,7 @@ if [[ -n "$pr" && -n "$repo" ]] && command -v gh >/dev/null 2>&1; then
             # empties the cache rather than leaving an old result on show.
             # The time limit keeps calls from piling up on a stalled network.
             limit=()
-            for t in timeout gtimeout; do command -v $t >/dev/null && limit=($t 10) && break; done
+            for t in timeout gtimeout; do command -v $t >/dev/null && limit=("$t" 10) && break; done
             pr_args=("$pr" -R "$host/$owner/$repo")
             ci=$(${limit[@]+"${limit[@]}"} gh pr checks "${pr_args[@]}" --json bucket --jq '
                 map(.bucket) | if length == 0 then "none"
