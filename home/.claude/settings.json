@@ -12,7 +12,20 @@
     ],
     "defaultMode": "auto"
   },
+  "autoMode": {
+    "soft_deny": [
+      "$defaults",
+      "Merging or closing a pull request the user has not explicitly approved"
+    ],
+    "hard_deny": [
+      "$defaults",
+      "Pushing directly to main"
+    ]
+  },
   "model": "opus",
+  "fallbackModel": [
+    "sonnet"
+  ],
   "hooks": {
     "UserPromptSubmit": [
       {
