@@ -623,6 +623,9 @@ test_trim_logs_cuts_only_large_logs() {
     seq 1 2000 > "$dir/big.err"
     seq 1 2000 > "$svc/svc.log"
     seq 1 10 > "$dir/small.log"
+    seq 1 2000 > "$dir/a-unreadable.log"
+    chmod 000 "$dir/a-unreadable.log"
+    printf 'x%.0s' {1..2000} > "$dir/one-line.log"
     seq 1 2000 > "$svc/data.db"
     # A service keeps appending through the descriptor it already has open
     exec 7>>"$dir/big.err"
@@ -634,6 +637,7 @@ test_trim_logs_cuts_only_large_logs() {
     (( $(wc -c < "$dir/big.err") <= 110 )) || ok=1
     grep -qvE '^(1[0-9]{3}|2000|after)$' "$dir/big.err" && ok=1 # no half lines
     (( $(wc -c < "$svc/svc.log") <= 100 )) || ok=1
+    [[ "$(wc -c < "$dir/one-line.log")" -eq 100 ]] || ok=1 # kept, not emptied
     [[ "$(wc -l < "$dir/small.log")" -eq 10 && "$(wc -l < "$svc/data.db")" -eq 2000 ]] || ok=1
     rm -rf "$home"
     return $ok

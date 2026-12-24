@@ -19,10 +19,12 @@ trap 'rm -f "$tmp"' EXIT
 
 for log in "$HOME"/.local/log/*.{log,out,err,stdout} "$HOME"/.claude/contrib/*/*.{log,out,err,stdout}; do
     [[ -f "$log" && ! -L "$log" ]] || continue
-    size=$(wc -c < "$log")
+    # One unreadable log must not stop the rest from being trimmed
+    size=$(wc -c < "$log" 2>/dev/null) || continue
     (( size > max_bytes )) || continue
-    # The first line is usually cut in half, so drop it
-    tail -c "$keep_bytes" "$log" | tail -n +2 > "$tmp"
-    cat "$tmp" > "$log"
-    echo "$(date '+%F %T') trimmed ${log/#$HOME/~} from $size to $(wc -c < "$tmp") bytes"
+    # The first line is usually cut in half, so drop it, unless it's all there is
+    tail -c "$keep_bytes" "$log" | tail -n +2 > "$tmp" || continue
+    [[ -s "$tmp" ]] || tail -c "$keep_bytes" "$log" > "$tmp" || continue
+    cat "$tmp" > "$log" || continue
+    echo "$(date '+%F %T') trimmed ${log#"$HOME"/} from $((size)) to $(($(wc -c < "$tmp"))) bytes"
 done
