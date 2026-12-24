@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stop hook: Enforces the "★ Insight → publish_event" rule from CLAUDE.md.
+# Stop check (run by stop-checks.sh): enforces the "★ Insight → publish_event" rule from CLAUDE.md.
 #
 # Input (via stdin): JSON with transcript_path, stop_hook_active, session_id, cwd
 # Output: JSON {"decision":"block","reason":"..."} when violated; silent otherwise.

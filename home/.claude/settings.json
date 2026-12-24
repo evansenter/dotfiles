@@ -47,11 +47,7 @@
           },
           {
             "type": "command",
-            "command": "~/.claude/hooks/drain-directed-events.sh"
-          },
-          {
-            "type": "command",
-            "command": "~/.claude/hooks/enforce-insight-publish.sh"
+            "command": "~/.claude/hooks/stop-checks.sh"
           },
           {
             "type": "command",
