@@ -59,7 +59,6 @@ jobs:
           test -f home/.zshrc
           test -f home/.gitconfig
           test -f home/.vimrc
-          test -f home/.tmux.conf
 
       # The checks above only assert files exist and are executable — they pass
       # through any logic regression in bootstrap.sh. This is the step that

@@ -335,23 +335,6 @@ EOF
 	fi
 }
 
-install_tmux_plugin_manager() {
-	local tpm_dir="$HOME/.tmux/plugins/tpm"
-
-	if [[ -e "$tpm_dir" ]]; then
-		return 0
-	fi
-
-	echo "Installing tmux plugin manager..."
-	mkdir -p "$tpm_dir"
-	git clone https://github.com/tmux-plugins/tpm "$tpm_dir"
-
-	# Source tmux config if tmux is installed and running
-	if command -v tmux >/dev/null 2>&1 && tmux info &>/dev/null && [[ -e "$HOME/.tmux.conf" ]]; then
-		tmux source "$HOME/.tmux.conf" || true
-	fi
-}
-
 install_launch_agent() {
 	local plist="$1"
 	local label="${plist%.plist}"
@@ -431,10 +414,10 @@ sweep_dangling_symlinks() {
 	dotfiles_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 	repo_name="$(basename "$dotfiles_dir")"
 
-	# Look in ~ itself, then in the directories this repo links into. .openclaw and
-	# .hermes are no longer mirrored under home/, but older machines have them.
+	# Look in ~ itself, then in the directories this repo links into. .openclaw,
+	# .hermes and clawd are no longer mirrored under home/, but older machines have them.
 	local roots=() dir
-	for dir in .bin .claude .config .gemini .hermes .local/bin .openclaw .ssh .vim; do
+	for dir in .bin .claude .config .gemini .hermes .local/bin .openclaw .ssh .vim clawd; do
 		[[ -d "$HOME/$dir" && ! -L "$HOME/$dir" ]] && roots+=("$HOME/$dir")
 	done
 
@@ -698,8 +681,8 @@ install_apt_packages() {
 	echo "Installing packages via apt..."
 	local packages=(
 		bat btop cmake delta direnv eza fd ffmpeg fontconfig
-		gh git jq python3-numpy ripgrep shellcheck testdisk
-		tmux unzip vim watch xclip zoxide
+		gh git jq python3-numpy ripgrep shellcheck
+		unzip vim watch xclip zoxide
 	)
 	local to_install=()
 	for pkg in "${packages[@]}"; do
@@ -752,10 +735,6 @@ install_apt_packages() {
 		if ! command -v scc >/dev/null 2>&1; then
 			echo "Installing scc..."
 			sudo snap install scc
-		fi
-		if ! command -v gradle >/dev/null 2>&1; then
-			echo "Installing gradle..."
-			sudo snap install gradle --classic
 		fi
 	fi
 
@@ -1374,9 +1353,6 @@ sync_dotfiles() {
 		symlink_agy_configs
 		install_agy_mcp_servers
 	fi
-
-	# Install tmux plugin manager if needed
-	install_tmux_plugin_manager
 
 	# Initialize submodules if needed
 	init_submodules
