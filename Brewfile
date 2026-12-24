@@ -41,7 +41,6 @@ brew "sccache"                # Compile cache
 
 # Xcode-dependent (skipped if Xcode not installed)
 if File.directory?("/Applications/Xcode.app")
-  brew "swiftlint"
   brew "xcodegen"
 end
 
