@@ -100,3 +100,10 @@ On each turn, scan incoming events *before* responding. Briefly acknowledge the 
 
 - **Act on immediately**: DMs (`session:<your-id>`), `help_needed` to your repo, CI failures you caused, blockers
 - **Mention to user**: `help_response`, `gotcha_discovered`, `pattern_found`, `test_flaky`, `improvement_suggested`
+
+## Browser (iTerm2)
+
+Skip this where `~/.config/iterm2/it2` doesn't exist.
+
+When you start working on something that has a web page, such as an issue, a pull request, or documentation the user mentioned, show that page in the workgroup’s browser so the user can follow along. Run this, and ignore any failure:
+~/.config/iterm2/it2 session set-var --peer-name Browser user.browserURL '<URL>'

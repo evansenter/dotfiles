@@ -7,7 +7,9 @@
     "AGENT_SESSION_ANALYTICS_URL": "http://localhost:8081/mcp"
   },
   "permissions": {
-    "allow": [],
+    "allow": [
+      "Bash(~/.config/iterm2/it2 session set-var --peer-name Browser user.browserURL:*)"
+    ],
     "defaultMode": "auto"
   },
   "model": "opus",
