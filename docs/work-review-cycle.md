@@ -104,25 +104,28 @@ The `claude-code-review.yml` workflow runs on every PR push:
 **Review standards:**
 - Critical or Important issues → REQUEST_CHANGES (blocks merge)
 - Suggestions only → APPROVE (inline comments posted but non-blocking)
-- An Important finding must carry a **failure scenario** — concrete inputs/state → wrong output. Missing tests, missing comments, style/convention nits, and duplicated strings are Suggestions by construction and can never block
+- An Important finding must carry a **failure scenario** — concrete inputs/state → wrong output. The two exceptions, in rounds 1–2 only: user-facing behavior with no test, and a Claude Code guard never shown to fire in a real session. Style and wording are left out altogether
 - Previously addressed items are filtered via semantic matching against "Feedback Addressed" comments
 
 **Convergence:** the reviewer counts prior automated reviews on the PR to derive a round number, and tightens what may block as rounds accumulate:
 
-| Round | May block |
-|-------|-----------|
-| 1–2 | Full review depth |
-| 3–5 | Only findings with a failure scenario |
-| 6+ | Only Critical, or a regression against earlier behavior |
+| Round | May block | Suggestions |
+|-------|-----------|-------------|
+| 1 | Critical and Important | At most 5 |
+| 2 | Critical and Important | Real failures only |
+| 3–5 | Any Critical, plus Important except in code that exists only because of an earlier fix (regressions still block) | Real failures only |
+| 6+ | Only Critical, or a regression against earlier behavior | Real failures only |
+
+Later rounds drop other suggestions because authors tend to act on them, and each push starts another round: one docs PR took nine rounds that way.
 
 Because the review runs on every push, and the author's answer to a review *is* a push, an unbounded loop is the default failure mode — one PR drew 70 rounds with CI green throughout ([#330](https://github.com/evansenter/dotfiles/issues/330)). Findings against code that exists only because of a previous round's fix are discounted to Suggestions unless they are genuine regressions, and a PR in a polish-only steady state is approved as converged.
 
-**Maturity calibration:** a PR marked `experimental` / `prototype` / `spike` / RFC (or left in draft) is reviewed for whether it works for its stated purpose. Production-hardening findings on such a PR are Suggestions.
+**Maturity calibration:** a PR marked `experimental` / `prototype` / `spike` / RFC (or left in draft) is reviewed for whether it works for its stated purpose. Production-hardening findings on such a PR don't block.
 
 **Branch protection** on `main` (verify with `gh api repos/evansenter/dotfiles/branches/main/protection` — needs repo admin; a `403` means your token lacks admin rights, while a `404 Branch not protected` is what genuinely-unprotected looks like):
 - Requires 1 approving review (bot counts)
 - Dismisses stale reviews on new pushes (bot re-reviews automatically)
-- Required status checks: `Lint`, `Test`, `Bootstrap`. `Hooks` and `claude-review` run but are **not** required, so neither can block a merge
+- Required status checks: `Lint`, `Test`, `Bootstrap`, `Hooks`. `claude-review` runs but is **not** required, so it can't block a merge by itself
 - `enforce_admins` is **off**, so none of the above binds an admin — admin merges bypass the review requirement unconditionally, not only as break-glass when the bot is down
 
 **Don't enable `enforce_admins` without solving the workflow-PR deadlock first.** The three settings interact: the review requirement is satisfied by the bot, and the bot cannot review a PR that edits `.github/workflows/claude*.yml` (see the validation-skip note below). Today the admin bypass is what lets those PRs merge anyway. Turn `enforce_admins` on and they become unmergeable — the only eligible approver is structurally unable to approve them, and the escape hatch is gone, leaving "disable branch protection" as the only way to land a workflow change. Add a second human approver, or exempt those paths, before flipping it.
