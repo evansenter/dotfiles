@@ -474,7 +474,7 @@ cleanup_legacy_configs() {
 cleanup_legacy_cron() {
 	# cargo-sweep is handled by LaunchAgent (com.user.cargo-sweep.plist)
 	# Remove legacy cron entry if present
-	if crontab -l 2>/dev/null | grep -qF "cargo-sweep-all"; then
+	if grep -qF "cargo-sweep-all" <<<"$(crontab -l 2>/dev/null)"; then
 		echo "Removing legacy cargo-sweep cron job (now a LaunchAgent)..."
 		crontab -l 2>/dev/null | grep -vF "cargo-sweep-all" | crontab -
 	fi
@@ -672,7 +672,7 @@ install_steamos_packages() {
 	fi
 
 	# Install JetBrains Mono Nerd Font (user-local)
-	if command -v fc-list >/dev/null 2>&1 && ! fc-list | grep -qi "JetBrainsMono Nerd Font"; then
+	if command -v fc-list >/dev/null 2>&1 && ! grep -qi "JetBrainsMono Nerd Font" <<<"$(fc-list)"; then
 		echo "Installing JetBrains Mono Nerd Font..."
 		mkdir -p ~/.local/share/fonts
 		curl -fLo /tmp/JetBrainsMono.zip "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.zip"
@@ -786,7 +786,7 @@ install_apt_packages() {
 	fi
 
 	# Install JetBrains Mono Nerd Font
-	if ! fc-list | grep -qi "JetBrainsMono Nerd Font"; then
+	if ! grep -qi "JetBrainsMono Nerd Font" <<<"$(fc-list)"; then
 		echo "Installing JetBrains Mono Nerd Font..."
 		mkdir -p ~/.local/share/fonts
 		curl -fLo /tmp/JetBrainsMono.zip "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.zip"
@@ -930,7 +930,7 @@ update_packages() {
 
 	# Update cargo packages
 	if command -v cargo >/dev/null 2>&1; then
-		if cargo install --list 2>/dev/null | grep -q '^[a-z]'; then
+		if grep -q '^[a-z]' <<<"$(cargo install --list 2>/dev/null)"; then
 			echo "Updating cargo packages..."
 			cargo install-update -a 2>/dev/null || echo "  Tip: install cargo-update for automatic updates (cargo install cargo-update)"
 		fi
@@ -1175,7 +1175,7 @@ install_yazi_flavor() {
 	fi
 
 	# Install catppuccin-mocha flavor if not present
-	if ! $ya_cmd pkg list 2>/dev/null | grep -q "catppuccin-mocha"; then
+	if ! grep -q "catppuccin-mocha" <<<"$($ya_cmd pkg list 2>/dev/null)"; then
 		echo "Installing yazi catppuccin-mocha flavor..."
 		$ya_cmd pkg add yazi-rs/flavors:catppuccin-mocha || true
 	fi
@@ -1227,7 +1227,7 @@ install_claude_mcp_servers() {
 	# stored literally — Claude Code expands env placeholders at request time.
 	# Replace that old package where it's still registered. Needs GITHUB_TOKEN,
 	# since the old entry may hold the only working token.
-	if echo "$mcp_list" | grep -q '^github:.*server-github'; then
+	if grep -q '^github:.*server-github' <<<"$mcp_list"; then
 		if [[ -n "${GITHUB_TOKEN:-}" ]]; then
 			echo "Removing deprecated GitHub MCP server..."
 			claude mcp remove -s user github && mcp_list="$(echo "$mcp_list" | grep -v '^github:' || true)"
@@ -1235,7 +1235,7 @@ install_claude_mcp_servers() {
 			echo "  Warning: deprecated GitHub MCP server kept; set GITHUB_TOKEN in ~/.extra and re-run to replace it."
 		fi
 	fi
-	if ! echo "$mcp_list" | grep -q '^github:'; then
+	if ! grep -q '^github:' <<<"$mcp_list"; then
 		echo "Installing GitHub MCP server..."
 		# shellcheck disable=SC2016
 		claude mcp add --transport http -s user github https://api.githubcopilot.com/mcp/ --header 'Authorization: Bearer ${GITHUB_TOKEN}'
@@ -1247,7 +1247,7 @@ install_claude_mcp_servers() {
 	fi
 
 	# Install Obsidian MCP server if not configured
-	if ! echo "$mcp_list" | grep -q '^obsidian:'; then
+	if ! grep -q '^obsidian:' <<<"$mcp_list"; then
 		if is_gateway_host; then
 			install_npm_package "obsidian-mcp-server" "Obsidian MCP Server"
 			claude mcp add --transport http -s user obsidian http://localhost:3010/mcp
@@ -1294,7 +1294,7 @@ install_agy_mcp_servers() {
 
 	# Install GitHub MCP server if not configured
 	# ${GITHUB_TOKEN} is single-quoted so it's stored literally — expanded per request
-	if ! echo "$mcp_list" | grep -q "github"; then
+	if ! grep -q "github" <<<"$mcp_list"; then
 		echo "Installing agy GitHub MCP server..."
 		# shellcheck disable=SC2016
 		agy mcp add --header 'Authorization: Bearer ${GITHUB_TOKEN}' github https://api.githubcopilot.com/mcp/ || echo "  Warning: agy mcp add github failed"
@@ -1306,7 +1306,7 @@ install_agy_mcp_servers() {
 	fi
 
 	# Install Obsidian MCP server if not configured
-	if ! echo "$mcp_list" | grep -q "obsidian"; then
+	if ! grep -q "obsidian" <<<"$mcp_list"; then
 		echo "Installing agy Obsidian MCP server..."
 		if is_gateway_host; then
 			install_npm_package "obsidian-mcp-server" "Obsidian MCP Server"
