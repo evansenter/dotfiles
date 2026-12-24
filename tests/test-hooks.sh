@@ -739,7 +739,7 @@ strip_ansi() { sed -E $'s/\e\\]8;;[^\e]*\e\\\\//g; s/\e\\[[0-9;]*m//g'; }
 test_statusline_basic_output() {
     local dir="$TEST_TMP/plain-dir" output
     mkdir -p "$dir"
-    # used_percentage and session_id are absent or null early in a session
+    # used_percentage is absent or null early in a session
     output=$(run_statusline '{"workspace":{"current_dir":"'"$dir"'"},"context_window":{"used_percentage":null},"model":{"id":"test-model"}}' | strip_ansi)
     [[ "$output" == "[plain-dir] test-model 0%" ]]
 }
@@ -753,16 +753,6 @@ test_statusline_worktree_format() {
     # STATUSLINE_NO_LINKS drops the hyperlinks
     output=$(NO_LINKS=1 run_statusline '{"workspace":{"current_dir":"/tmp","repo":{"host":"github.com","owner":"o","name":"r"}}}')
     [[ "$output" != *$'\e]8;;'* && "$output" == *tmp* ]]
-}
-
-test_statusline_session_name() {
-    local root="$TEST_TMP/statusline-session" output
-    mkdir -p "$root/claude-statusline"
-    echo "test-fox" > "$root/claude-statusline/sid-1"
-    output=$(run_statusline '{"workspace":{"current_dir":"/tmp"},"session_id":"sid-1"}' "$root" | strip_ansi)
-    [[ "$output" == "[tmp/test-fox]" ]] || return 1
-    output=$(run_statusline '{"workspace":{"current_dir":"/tmp"},"session_id":"sid-2"}' "$root" | strip_ansi)
-    [[ "$output" == "[tmp/no-session]" ]]
 }
 
 test_statusline_pr_status() {
@@ -1044,49 +1034,6 @@ test_notification_malformed_json_exit_zero() {
     output=$(echo 'not json at all' | ZELLIJ=1 bash "$HOOKS_DIR/notification.sh" 2>&1) || exit_code=$?
 
     [[ $exit_code -eq 0 ]] && [[ -z "$output" ]] && [[ ! -s "$ZJ_CAPTURE" ]]
-}
-
-# ============================================================================
-# session-start.sh cache pre-population tests
-# ============================================================================
-
-test_session_start_populates_cache() {
-    setup_mock_event_bus_cli
-
-    # Clear any existing cache
-    local cache_dir="$TMPDIR/claude-statusline"
-
-    local output
-    output=$(echo '{"session_id":"test-client-uuid","cwd":"/tmp/test-repo"}' | \
-        bash "$HOOKS_DIR/session-start.sh" 2>&1)
-
-    # Cache file should be created with the display_id from registration
-    [[ -f "$cache_dir/test-client-uuid" ]] && \
-    [[ "$(cat "$cache_dir/test-client-uuid")" == "test-fox" ]]
-}
-
-test_session_start_cache_skipped_without_display_id() {
-    # Create a mock that returns empty display_id
-    cat > "$TEST_TMP/bin/agent-event-bus-cli" << 'MOCK_CLI'
-#!/bin/bash
-while [[ "$1" == --* ]]; do case "$1" in --url) shift 2 ;; *) shift ;; esac; done
-case "$1" in
-    register)
-        echo '{"session_id":"test-uuid","display_id":"","name":"test","client_id":"no-display-client","cursor":"c1"}'
-        ;;
-    events) echo "No events" ;;
-    *) echo '{}' ;;
-esac
-MOCK_CLI
-    chmod +x "$TEST_TMP/bin/agent-event-bus-cli"
-
-    local cache_dir="$TMPDIR/claude-statusline"
-
-    echo '{"session_id":"no-display-client","cwd":"/tmp"}' | \
-        bash "$HOOKS_DIR/session-start.sh" >/dev/null 2>&1
-
-    # Cache file should NOT be created for empty display_id
-    [[ ! -f "$cache_dir/no-display-client" ]]
 }
 
 # ============================================================================
@@ -1929,8 +1876,6 @@ main() {
     run_test "integration: parses session_id" "test_session_start_parses_session_id"
     run_test "integration: fetches events" "test_session_start_fetches_events"
     run_test "integration: uses server-side --min-level (noise policy)" "test_session_start_uses_min_level"
-    run_test "integration: populates statusline cache" "test_session_start_populates_cache"
-    run_test "integration: skips cache without display_id" "test_session_start_cache_skipped_without_display_id"
     echo ""
 
     echo "=== session-end.sh ==="
@@ -1970,7 +1915,6 @@ main() {
     run_test "handles empty input" "test_statusline_handles_empty_input"
     run_test "basic output" "test_statusline_basic_output"
     run_test "worktree name, repo link, context color" "test_statusline_worktree_format"
-    run_test "session name from cache" "test_statusline_session_name"
     run_test "PR status fetched in the background" "test_statusline_pr_status"
     run_test "local changes hide CI status" "test_statusline_dirty_hides_ci"
     run_test "malformed JSON" "test_statusline_malformed_input"
