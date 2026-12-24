@@ -11,17 +11,32 @@ DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SYMLINKS=()
 while IFS= read -r link; do
     SYMLINKS+=("$link")
-done < <(find ~ -maxdepth 4 -type l -lname "$DOTFILES_DIR/home/*" 2>/dev/null)
+done < <(find ~ -maxdepth 4 -type l \( -lname "$DOTFILES_DIR/home/*" -o -lname "$DOTFILES_DIR/vendor/*" \) 2>/dev/null)
 
 if [[ ${#SYMLINKS[@]} -eq 0 ]]; then
     echo "No dotfile symlinks found pointing to this repo."
     exit 0
 fi
 
+# LaunchAgents are copies, not symlinks. Left behind, they keep trying to run
+# scripts that this uninstall removes. Collected only now that we know this
+# checkout owns the installed links: a second clone or worktree must not stop the
+# main install's agents.
+AGENTS=()
+for plist in "$DOTFILES_DIR"/LaunchAgents/*.plist; do
+    installed="$HOME/Library/LaunchAgents/$(basename "$plist")"
+    [[ -f "$installed" ]] && AGENTS+=("$installed")
+done
+
 echo "This will remove the following symlinks:"
 for link in "${SYMLINKS[@]}"; do
     echo "  $link -> $(readlink "$link")"
 done
+if [[ ${#AGENTS[@]} -gt 0 ]]; then
+    echo ""
+    echo "And stop and remove these LaunchAgents:"
+    printf '  %s\n' "${AGENTS[@]}"
+fi
 echo ""
 echo "The original files in the repo will not be affected."
 echo ""
@@ -32,12 +47,15 @@ echo ""
 if [[ $REPLY =~ ^[Yy]$ ]]; then
     echo "Removing symlinks..."
 
+    # Stop the agents before removing the scripts they run
+    for agent in ${AGENTS[@]+"${AGENTS[@]}"}; do
+        launchctl bootout "gui/$(id -u)/$(basename "$agent" .plist)" 2>/dev/null || true
+        rm "$agent" && echo "Removed: $agent"
+    done
+
     for link in "${SYMLINKS[@]}"; do
         rm "$link" && echo "Removed: $link"
     done
-
-    # Remove btop theme symlinks
-    rm -f ~/.config/btop/themes/catppuccin_*.theme 2>/dev/null
 
     # Clean up empty .gemini directories if left behind
     rmdir ~/.gemini/config 2>/dev/null || true
