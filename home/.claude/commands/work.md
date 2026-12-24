@@ -7,7 +7,7 @@ description: Workflow-aware task execution with checkpoints
 
 Execute tasks with checkpoints: [guided development] → develop → `/pr-review local` → `/pr-create` → `/watch-ci` → `/pr-review remote` → merge → reflect.
 
-**Without local infrastructure** (cloud or remote sessions with no event bus, `mcp__github__*` tools or zellij): use `gh` / `gh api` for GitHub reads and writes, skip event-bus publishes and tab renames, and keep `[work:*]` tasks as the only progress record. Every checkpoint still applies.
+**Without local infrastructure** (cloud or remote sessions with no event bus, `mcp__github__*` tools or zellij): use `gh` / `gh api` for GitHub reads and writes, skip tab renames, and keep `[work:*]` tasks as the only progress record. Every checkpoint still applies.
 
 Guided development (optional) explores the code, resolves open questions with the user, and settles the design before implementation.
 
@@ -174,7 +174,7 @@ Create via TaskCreate, one per item:
 [work:${ID}] Reflect with improve-workflow agent
 ```
 
-### 9. Broadcast & Begin
+### 9. Begin
 
 Rename the zellij tab to reflect the work ID (if in zellij):
 

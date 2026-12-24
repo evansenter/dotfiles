@@ -1513,7 +1513,7 @@ test_drain_is_the_only_blocking_stop_hook() {
     [[ "$("$jq" '[.hooks.Stop[].hooks[].command | select(endswith("/drain-directed-events.sh"))] | length' "$settings")" == 1 ]] || return 1
     while read -r cmd; do
         [[ "$cmd" == */drain-directed-events.sh ]] && continue
-        ! grep -qE '"?decision"?[: ]+.*block' "$HOOKS_DIR/$(basename "${cmd%% *}")" || return 1
+        ! grep -qE 'decision[\\": ]+block|exit 2' "$HOOKS_DIR/$(basename "${cmd%% *}")" || return 1
     done < <("$jq" -r '.hooks.Stop[].hooks[].command' "$settings")
 }
 
