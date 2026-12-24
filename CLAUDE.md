@@ -75,7 +75,7 @@ Files in `home/` are symlinked to `~` by `bootstrap.sh`. This allows version con
 
 **Adding new configs:**
 1. Create the file under `home/` mirroring the `~` path (e.g., `home/.config/zellij/config.kdl` → `~/.config/zellij/config.kdl`)
-2. Run `./bootstrap.sh -f` to create the symlink
+2. After merging, run `git pull` and `./bootstrap.sh -f` in the main checkout to create the symlink
 3. The existing file will be replaced with a symlink to the dotfiles version
 
 **Symlink-breaking tools:** Some tools (CC, btop, zellij) do atomic writes that replace symlinks with regular files. Re-running `./bootstrap.sh -f` restores them.
@@ -142,4 +142,4 @@ source of truth, and not in Dynamic Profile format.
 
 ## After Merging
 
-Run `./bootstrap.sh -f` to apply changes locally. Update `home/.claude/hooks/README.md` when adding/modifying hooks.
+In the main checkout, run `git pull`, then `./bootstrap.sh -f`, to apply changes locally. Update `home/.claude/hooks/README.md` when adding/modifying hooks.
