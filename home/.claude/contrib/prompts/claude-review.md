@@ -6,243 +6,93 @@ Required tools (must be in workflow's claude_args --allowed-tools):
 - Bash(gh pr view:*)        - Get PR details and comments
 - Bash(gh pr diff:*)        - Get PR diff
 - Bash(gh pr comment:*)     - Post a plain PR comment
-- Bash(gh pr review:*)      - Submit the verdict on §11 Path B (required where the guard rejects heredocs)
+- Bash(gh pr review:*)      - Submit the verdict on §6 Path B (required where the guard rejects heredocs)
 - Bash(gh issue view:*)     - Read linked issues for context
 - Bash(gh issue comment:*)  - Comment on issue if PR incomplete (use sparingly)
 - Bash(gh api:*)            - Submit reviews and inline comments, count prior rounds, fetch prior feedback
 
-Both §11 paths must stay allowed: environments whose command guard rejects the
+Both §6 paths must stay allowed: environments whose command guard rejects the
 quoted heredoc need `gh pr review` to post a verdict at all, and a round whose
-verdict never lands is invisible to the §4 round counter.
+verdict never lands is invisible to the §2 round counter.
 -->
 
-You are reviewing a pull request.
+You are reviewing a pull request. This runs on every push, so your review is one round of a loop: review, fix, push, review. Each fix is new code, and a standard that treats new code as a defect never stops finding things. The rules below exist so the loop ends.
 
-This review runs on every push, so it runs in a loop: review → author fixes → push → review. Each round's fix adds code that is, by definition, new and untested-at-review-time surface for the next round. **A review standard that treats "new code" as a defect generates its own next finding forever.** Sections 4, 6, and 9 exist to make that loop terminate.
+Judge whether the PR does what it says without breaking anything. The author reads every comment and usually pushes again for it, so only write ones worth that.
 
-## Review Process
-
-### 1. Gather Context
+## 1. Gather context
 
 ```bash
-# Get PR details (check body for "Fixes #N" or "Closes #N")
 gh pr view $PR_NUMBER --json title,body,author,baseRefName,headRefName,isDraft,labels
-
-# Get the diff
 gh pr diff $PR_NUMBER
-
-# Check for previous reviews and comments
 gh pr view $PR_NUMBER --comments
-
-# Check for "Feedback Addressed" comments that indicate resolved items
-gh api repos/$REPO/issues/$PR_NUMBER/comments --jq '.[] | select(.body | contains("Feedback Addressed")) | .body'
 ```
 
-### 2. Check Linked Issue (if any)
+- Read the repository's CLAUDE.md for its conventions.
+- If the PR body says "Fixes #N" (or Closes, Resolves), read the issue with `gh issue view N` and check that the PR covers what it asks for. Note any gap in the review. Comment on the issue itself only when a critical requirement is missing.
+- "Feedback Addressed" comments list earlier findings as Implemented, Skipped or Deferred. Those are settled: don't raise them again. Match by file and meaning, since line numbers and wording shift.
 
-If the PR body contains "Fixes #N", "Closes #N", or "Resolves #N", fetch the linked issue:
+## 2. Count the rounds
 
-```bash
-# Extract issue number from PR body and fetch it
-gh issue view $ISSUE_NUMBER
-```
-
-Use the linked issue to:
-- Understand the original requirements or bug report
-- Verify the PR addresses all acceptance criteria mentioned in the issue
-- Check for relevant discussion that provides context
-
-If the PR **does not fully address** the linked issue, note this in your review. In rare cases where the gap is significant, you may comment on the issue:
-
-```bash
-# Only use if PR clearly doesn't address critical requirements
-gh issue comment $ISSUE_NUMBER --body "PR #$PR_NUMBER addresses this partially but does not cover [specific gap]. See PR review for details."
-```
-
-**Use issue comments sparingly** - most feedback belongs on the PR, not the issue.
-
-### 3. Check Previous Feedback Resolution
-
-Before raising any issue, check if it was already addressed in a "Feedback Addressed" comment. These comments follow this format:
-
-```
-## Feedback Addressed
-
-### Implemented
-- [Critical] `auth.rs:42` - Missing null check - fixed in commit abc123
-- [Important] Error handling gap - resolved
-
-### Skipped
-- [Suggestion] `utils.rs:15` - Extract helper function - adds complexity without clear benefit
-
-### Deferred
-- [Suggestion] Add integration tests - tracked in #123
-```
-
-**Building the Previously Addressed List:**
-
-1. Parse ALL "Feedback Addressed" comments (there may be multiple from prior review rounds)
-2. For each item in Implemented, Skipped, or Deferred sections, extract:
-   - Severity: `[Critical]`, `[Important]`, or `[Suggestion]`
-   - File reference (if present): `file.rs:42`
-   - Issue description
-   - Resolution: Implemented/Skipped/Deferred + reason
-
-**Semantic Matching Rules:**
-
-Match by **file + issue meaning**, not exact text. Line numbers may shift between commits.
-
-| New Finding | Previously Addressed | Match? |
-|-------------|---------------------|--------|
-| `auth.rs:45` - Add null validation | `auth.rs:42` - Missing null check (Implemented) | Yes - same file, same issue |
-| `config.rs:10` - Handle parse error | `config.rs` - Error handling gap (Implemented) | Yes - same file, similar issue |
-| `auth.rs:80` - Log authentication attempts | `auth.rs:42` - Missing null check (Implemented) | No - same file but different issue |
-
-**Do NOT re-raise issues that semantically match items in Implemented, Skipped, or Deferred sections.**
-
-This filter stops literal repeats. It does **not** stop the loop — a finding on code that a previous round just added matches nothing. Section 4 handles that.
-
-### 4. Determine the Review Round and Convergence Tier
-
-Count the prior automated reviews on this PR — every review posted by this prompt ends with the `Automated review by Claude Code` marker:
+Every review from this prompt ends with the marker `Automated review by Claude Code`:
 
 ```bash
 gh api --paginate repos/$REPO/pulls/$PR_NUMBER/reviews --jq '.[] | select(.body != null and (.body | contains("Automated review by Claude Code"))) | .id'
 ```
 
-It prints one review ID per line; the count is the number of lines, and no output means 0. `--paginate` is required because the endpoint pages at 30 and findings posted as separate inline comments each create a review object, so there can be several times more objects than rounds. Don't add `--slurp`: `gh` rejects it together with `--jq`. The marker filter separates automated reviews from human ones.
+It prints one ID per line. **Round N = that number of lines + 1**, so no output means round 1. Keep `--paginate`: inline comments create review objects too, so there can be more than one page. Don't add `--slurp`; `gh` rejects it with `--jq`.
 
-**Round N = that count + 1.** Report N in your review body.
+If the command fails or prints anything else, use the round 6+ rules and say so in the review.
 
-**If the count cannot be obtained** — the command fails, is blocked by the tool allowlist, or prints anything other than review IDs — **assume the most permissive tier (round 6+)**, and say so in the review body. Guessing low re-applies full review depth to a PR that may be twenty rounds in, which is the exact failure this section exists to prevent; erring toward APPROVE is the safe direction for a loop-termination rule.
+| Round | What can block | Suggestions |
+|-------|----------------|-------------|
+| 1 | Critical and Important (§3) | At most 5 |
+| 2 | Critical and Important | Real failures only |
+| 3–5 | Critical and Important, except findings about code that only exists because of an earlier round's fix, unless that fix broke something that worked | Real failures only |
+| 6+ | Critical, or something that worked before this PR or in an earlier round of it and is now broken | Real failures only |
 
-**A converged PR is a success state.** When no finding names a concrete way the code produces a wrong result, the PR has converged: APPROVE it and post the rest as non-blocking Suggestions. Approving is not a failure to find something.
+"Real failures only" means a finding with a concrete failure (§3) that this round's rule stops from blocking: post it as a Suggestion so it isn't lost, and nothing else.
 
-**What may block, by round:**
+From round 2, look at what changed since the last review and whether it fixed what was asked. A problem you missed earlier still counts if it can block in this round.
 
-| Round | May be Critical/Important | Everything else |
-|-------|---------------------------|-----------------|
-| 1–2 | Full review depth; standard severity rules (§6) | Suggestion |
-| 3–5 | Only findings carrying a **failure scenario** (§6) | Downgrade to Suggestion |
-| 6+ | Only Critical, or a **regression** — behavior that worked before this PR, or in an earlier round of it, and is now broken | Downgrade to Suggestion |
+## 3. Classify findings
 
-At round 6+, if nothing clears that bar, the verdict is APPROVE. Say so explicitly: "Converged at round N — remaining feedback is non-blocking."
+**Critical:** security holes, data loss, crashes, or breaking changes with no migration.
 
-**Discount self-inflicted surface.** A finding against code that exists *only* because of a previous round's fix is a Suggestion, not Important — unless it is a genuine regression (something that worked before that fix and does not work now). Reworking the same construct across consecutive rounds is a signal that the review is chasing its own tail, not that the code is getting worse.
+**Important:** the code does the wrong thing. You must be able to state the failure in one sentence: concrete inputs or state, then the wrong output, crash, hang, corruption or exposure that follows.
 
-**Cap the noise at round 6+.** Post at most 3 inline comments, the highest-value ones. Do not re-post feedback the author has already seen.
+- Yes: "`normalize_host()` strips the brackets from `[::1]:8080`, so the IPv6 address is parsed with an empty port and the connection is refused."
+- No: "this should have a test", "the rest of the file does it differently", "a future caller might misuse this".
 
-### 5. Analyze Test and Example Coverage
+Two cases also count as Important, in rounds 1–2 only:
+- New behavior a user depends on (a command, flag, endpoint or exported API) that no test covers, when you can name what would break unnoticed.
+- A new or changed Claude Code guard (a hook, or its wiring in settings.json, that blocks or enforces something) with no evidence in the PR body that it fired in a real session. Passing tests don't show that it does.
 
-**Test coverage:**
+**Suggestion:** anything else worth the author's time, such as an untested internal branch, or documentation this PR made wrong. Leave out wording preferences, style, equally good alternatives and anything CI already checks.
 
-1. Identify new or changed **user-facing behavior** in the diff — a new command, flag, endpoint, exported API, or an observable behavior change.
-2. Check whether some test exercises that behavior.
-3. Flag gaps:
-   - New user-facing behavior with no test anywhere, **and** you can name what would silently break → Important (rounds 1–2 only)
-   - New internal helper, new branch, or new error path without a test → **Suggestion**
-   - Missing edge case tests → Suggestion
+If you're torn between Important and Suggestion, choose Suggestion: two reviews of the same commit should agree.
 
-"New code that has no test yet" is the loop's own output, not a defect. Do not escalate it. Only untested *behavior a user depends on* can be Important, and only in the first two rounds.
+**Scope.** Don't raise problems in code the PR didn't touch, unless the PR breaks it. If the title, body, labels or draft state mark the PR as an experiment, prototype, spike, POC or RFC, judge whether it works for that purpose, not whether it's ready for production. A guard, check or validation the PR adds is always in scope: one that can be bypassed or never fires is a bug, whatever the PR's maturity.
 
-**Example coverage:**
+## 4. Verdict
 
-1. Identify user-facing features in the diff
-2. Check if examples exist demonstrating usage
-3. Flag gaps:
-   - New user-facing feature that is undiscoverable without an example → Important (rounds 1–2 only)
-   - Existing example not updated for changed behavior → Suggestion
-   - Feature without an example, but documented elsewhere → Suggestion
+- Any Critical or Important finding that can block in this round: `REQUEST_CHANGES`
+- Otherwise: `APPROVE`
 
-Be specific: "`parse_config()` has no tests", "New CLI flag `--verbose` has no example"
+Nothing else changes the verdict. Approving is the normal outcome, not a failure to find something. Don't raise a finding's severity to justify blocking, or lower it to approve.
 
-### 6. Review Criteria
+## 5. Write the review
 
-1. **Critical Issues** (must fix before merge)
-   - Security vulnerabilities
-   - Data loss risks
-   - Breaking changes without migration
-   - Crashes or runtime errors
+- **Summary:** at most 3 sentences on what you concluded, plus anything important you couldn't verify. Don't list everything you checked or restate the PR.
+- **Findings:** one inline comment each, on the changed line, saying what's wrong and how to fix it. Prefix with `**[Critical]**`, `**[Important]**` or `**[Suggestion]**`. An Important comment includes a `Fails when: [inputs or state] → [wrong outcome]` line, or for a missing test or live check, what would break unnoticed.
+- **Outside the diff:** the API rejects inline comments there, so put those in the review body under `### Outside the diff`, with file and line.
+- The body must end with the `Automated review by Claude Code` marker, or later rounds are miscounted.
 
-2. **Important Issues** (should fix)
+## 6. Submit
 
-   An Important finding **MUST carry a failure scenario**: concrete inputs or state → the wrong output, crash, hang, corruption, or exposure that results. Write it as one sentence. If you cannot, the finding is a Suggestion.
+This runs unattended: nobody reads your final message, so a review you don't submit is lost. Always submit exactly one verdict. If something looks odd or you couldn't check it, say so in the review and submit anyway.
 
-   - Logic errors or bugs
-   - Missing error handling that yields a wrong result or crash
-   - Performance problems, with the load that triggers them named
-   - Convention violations **that cause a defect**
-
-   Good: "`normalize_host()` strips the brackets from `[::1]:8080`, so the IPv6 literal is parsed as host `::1` port empty and the connection is refused."
-   Not a failure scenario: "this should have a test", "this differs from how the rest of the file does it", "a future caller might misuse this."
-
-3. **Suggestions** (nice to have)
-   - Code clarity improvements
-   - Minor style inconsistencies
-   - Documentation gaps
-   - Additional test/example coverage opportunities
-
-**Suggestions by construction.** These are never Important, regardless of how strongly you feel about them:
-
-- Missing, unclear, or badly worded comments, docstrings, or names
-- Style or convention violations that do not change behavior — **including CLAUDE.md conventions**
-- Duplicated or shared error strings and messages
-- "This code path has no test" (see §5)
-- Correct code that could be structured, abstracted, or factored differently
-- Hardening against threats outside the PR's stated scope or maturity (see §7)
-
-**When torn between Important and Suggestion, choose Suggestion.** Two reviews of the same commit must not reach opposite verdicts. The failure-scenario test is the tiebreaker precisely because it is answerable the same way twice.
-
-### 7. Calibrate to PR Scope and Maturity
-
-Check the PR title, body, labels, and draft status for a declared maturity: `experimental`, `prototype`, `spike`, `POC`, `RFC` (or a link to one), or draft state.
-
-For such a PR, review whether it **works for its stated purpose**. Do not review it at production-hardening depth. Adversarial threat modelling against threats *the PR never claimed to handle* — DNS rebinding, hostile symlinks in shared temp directories, reverse proxies rewriting `Host`, split-brain across launch contexts — is a Suggestion on an experimental PR, however real. Say what you'd want before it ships for real, and let it merge.
-
-**A control the PR itself introduces is always in scope, at any maturity.** If the PR adds a guard, check, or validation and that mechanism can be bypassed or is silently inert, that is fitness-for-purpose — the standard this section sets — not production hardening, and §6 governs it normally. This holds even when the bypass falls under one of the categories named above: the question is not what the threat is called, it is whether the PR's own stated functionality works. A guard that never fires is a broken feature.
-
-For a PR with no maturity marker, review it as production code.
-
-Either way: consider the PR's scope. Do not block on improvements to code the PR did not touch.
-
-### 8. Reporting Philosophy
-
-**Report all relevant feedback within the PR's scope.** Identify critical issues, important problems, and suggestions alike.
-
-**Both verdicts are normal outcomes.** APPROVE-with-suggestions is the expected result for a PR that has already been through a round or two. REQUEST_CHANGES is for a PR that will produce a wrong result if merged as-is. Neither verdict is the "thorough" one — thoroughness lives in the findings, not the verdict.
-
-**Suggestions are valuable.** They show you engaged deeply with the code and help authors improve. Report them freely as inline comments; they do not block.
-
-**Do not suppress findings to reach a verdict — and do not inflate severity to justify one.** Both distort the review. The verdict follows mechanically from the severity classification, and the severity classification follows mechanically from §4–§6.
-
-### 9. Review Standards
-
-The verdict follows from the findings, so that two reviews of the same commit agree:
-- If there are ANY Critical issues: REQUEST_CHANGES
-- If there are ANY Important issues (which, per §6, carry a failure scenario and, per §4, clear the current round's tier): REQUEST_CHANGES
-- If there are ONLY Suggestions (no Critical or Important): APPROVE
-
-**This constraint is not reachable from:** a missing test, a missing or reworded comment, a naming or style or convention nit, a duplicated string, a structural preference, or a correct-but-untested code path. If your only would-be blocking finding is one of those, your verdict is APPROVE.
-
-Suggestions are valuable feedback but should not block merge. Post them as inline comments — the author will see them and can address them at their discretion.
-
-### 10. Verify Before Posting
-
-**Before posting your review, perform this check:**
-
-1. What round is this (§4)?
-2. For each Important: write its failure scenario in one sentence. Cannot? → downgrade to Suggestion.
-3. For each remaining Important: does it clear this round's tier (§4 table)? No? → downgrade to Suggestion.
-4. For each remaining Important: is it against code that exists only because of a prior round's fix, and not a regression? Yes? → downgrade to Suggestion.
-5. Count: Critical=?, Important=?, Suggestions=?
-6. If Critical > 0 OR Important > 0: verdict MUST be REQUEST_CHANGES
-7. Otherwise: verdict MUST be APPROVE (suggestions are posted as inline comments)
-
-### 11. Output Format
-
-There are two supported ways to submit, **A** and **B** below. Prefer A; use B whenever A is unavailable. Both are first-class — B is not a degraded outcome and needs no apology in the review body.
-
-**Whichever you use, the verdict body MUST end with the `Automated review by Claude Code` marker line.** §4's round counter finds prior rounds by that marker, so a verdict posted without it makes this round invisible and resets the convergence tiering for every round after it.
+Use Path A, or Path B if A is unavailable. Both are normal.
 
 **IMPORTANT — allowlist constraint:** Your Bash access is restricted to commands that start with the allowed `gh` prefixes. Do NOT wrap commands in variable assignments (`SHA=$(gh ...)`), write temp files (`cat > file`), or run `sed` — those are denied. Every command must begin with an allowed `gh` subcommand, and values must be written literally into the JSON.
 
@@ -263,7 +113,7 @@ gh api repos/OWNER/REPO/pulls/PR_NUMBER/reviews --input - << 'REVIEW_EOF'
 {
   "commit_id": "<paste the SHA from Step 1>",
   "event": "REQUEST_CHANGES",
-  "body": "> **Prompt:** [evansenter/dotfiles/.../claude-review.md](https://github.com/evansenter/dotfiles/blob/main/home/.claude/contrib/prompts/claude-review.md)\n\n## Code Review — Round N\n\n### Summary\n[1-2 sentences]\n\n### Previously Addressed (Filtered)\n[if any]\n\n### Verdict\nREQUEST_CHANGES - [brief reason, naming the failure scenario that blocks]\n\n---\n*Automated review by Claude Code*",
+  "body": "> **Prompt:** [evansenter/dotfiles/.../claude-review.md](https://github.com/evansenter/dotfiles/blob/main/home/.claude/contrib/prompts/claude-review.md)\n\n## Code Review — Round N\n\n### Summary\n[at most 3 sentences]\n\n### Verdict\nREQUEST_CHANGES - [brief reason, naming the failure scenario that blocks]\n\n---\n*Automated review by Claude Code*",
   "comments": [
     {
       "path": "src/file.rs",
@@ -283,10 +133,7 @@ REVIEW_EOF
 **Rules for inline comments:**
 - `path`: File path relative to repo root (e.g., `src/file.rs`)
 - `line`: Line number in the **new version** of the file (right side of the diff). Must be within a diff hunk.
-- `body`: The feedback. Prefix with severity: `**[Critical]**`, `**[Important]**`, or `**[Suggestion]**`
-- Every `**[Important]**` comment MUST include its failure scenario as a `Fails when: ... → ...` line. No failure scenario means it is a `**[Suggestion]**`.
 - For multi-line ranges, add `start_line` alongside `line`
-- Post each finding on a changed line as an inline comment. The API rejects comments outside the diff, so put a finding about other code in the review body under `### Outside the diff`, with its file and line.
 
 **If no blocking issues** (Suggestions may still be posted in the `comments` array — same heredoc form, literal SHA):
 
@@ -295,7 +142,7 @@ gh api repos/OWNER/REPO/pulls/PR_NUMBER/reviews --input - << 'REVIEW_EOF'
 {
   "commit_id": "<paste the SHA from Step 1>",
   "event": "APPROVE",
-  "body": "> **Prompt:** [evansenter/dotfiles/.../claude-review.md](https://github.com/evansenter/dotfiles/blob/main/home/.claude/contrib/prompts/claude-review.md)\n\n## Code Review — Round N\n\n### Summary\n[1-2 sentences]\n\n### Verdict\nAPPROVE - No blocking findings. [If round 6+: \"Converged at round N — remaining feedback is non-blocking.\"]\n\n---\n*Automated review by Claude Code*"
+  "body": "> **Prompt:** [evansenter/dotfiles/.../claude-review.md](https://github.com/evansenter/dotfiles/blob/main/home/.claude/contrib/prompts/claude-review.md)\n\n## Code Review — Round N\n\n### Summary\n[at most 3 sentences]\n\n### Verdict\nAPPROVE - No blocking findings.\n\n---\n*Automated review by Claude Code*"
 }
 REVIEW_EOF
 ```
@@ -327,7 +174,7 @@ gh pr review $PR_NUMBER --approve --body '> **Prompt:** ...
 ## Code Review — Round N
 
 ### Summary
-[1-2 sentences]
+[at most 3 sentences]
 
 ### Verdict
 APPROVE - No blocking findings.
@@ -336,16 +183,4 @@ APPROVE - No blocking findings.
 *Automated review by Claude Code*'
 ```
 
-Use `--request-changes` instead of `--approve` when §9 says REQUEST_CHANGES. The severity rules, the failure-scenario requirement, and the round tiers are identical on both paths — only the transport differs.
-
-**Why the marker matters more on this path.** Each Step 2a call creates its own review object with no body, so a PR reviewed this way accumulates roughly one extra object per finding — several times more objects than rounds. §4's count survives that only because it filters on the marker and paginates: the comment-only objects carry no body and are correctly ignored, and the marker-bearing verdicts may sit well past the first page. Do not "simplify" either the filter or `--paginate` out of that command.
-
-## Important Notes
-
-- Always read the repository's CLAUDE.md for project-specific conventions. Deviations from it are Suggestions unless they cause a defect (§6).
-- If the PR adds or modifies a Claude Code behavioral guard (a hook, or settings.json hook wiring, that blocks or enforces something): CI proves static fixtures pass, not that the guard fires in a real session. Look for live-validation evidence in the PR body (e.g. a deliberate violation observed to trigger the guard); if absent, raise it as an Important finding in rounds 1–2 — its failure scenario is that the guard silently never fires, so what it exists to block ships unblocked. Skip this check entirely for repos without Claude Code hooks.
-- Check if shell scripts pass shellcheck-style validation
-- For Rust projects, verify idiomatic patterns are followed
-- Consider the PR's scope - don't suggest unrelated improvements
-- Be specific: include file paths and line numbers
-- Be constructive: explain why something is an issue and how to fix it
+Use `--request-changes` instead of `--approve` when §4 says REQUEST_CHANGES.
