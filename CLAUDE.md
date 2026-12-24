@@ -21,7 +21,7 @@ git submodule update --init --remote  # Update theme submodules
 
 ```bash
 make check          # Run all quality gates (lint, test, hooks, bootstrap)
-make lint           # Run shellcheck on all .sh files
+make lint           # Run shellcheck on all shell scripts, plus actionlint if installed
 make test           # Syntax check bash/zsh scripts
 make test-hooks     # Test hook graceful degradation
 make test-bootstrap # Test bootstrap.sh functions against a temp HOME
