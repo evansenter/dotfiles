@@ -335,23 +335,6 @@ EOF
 	fi
 }
 
-install_tmux_plugin_manager() {
-	local tpm_dir="$HOME/.tmux/plugins/tpm"
-
-	if [[ -e "$tpm_dir" ]]; then
-		return 0
-	fi
-
-	echo "Installing tmux plugin manager..."
-	mkdir -p "$tpm_dir"
-	git clone https://github.com/tmux-plugins/tpm "$tpm_dir"
-
-	# Source tmux config if tmux is installed and running
-	if command -v tmux >/dev/null 2>&1 && tmux info &>/dev/null && [[ -e "$HOME/.tmux.conf" ]]; then
-		tmux source "$HOME/.tmux.conf" || true
-	fi
-}
-
 install_launch_agent() {
 	local plist="$1"
 	local label="${plist%.plist}"
@@ -404,6 +387,17 @@ install_launch_agents() {
 		install_launch_agent "com.evansenter.jellyfin.plist"
 	fi
 
+	# Install Tailscale LaunchAgent (gateway host, from the tailscale-app cask)
+	# Opens the Standalone app at login so the gateway's tailnet services come
+	# back after a reboot. The app can't run before login (only the open-source
+	# tailscaled can, and the two don't coexist); with FileVault on, nothing
+	# runs before the first unlock anyway. Overlaps the app's own "Launch at
+	# login" toggle on purpose: that lives in app prefs and is lost on reinstall,
+	# while this is tracked here and restored by bootstrap (a double `open` is a no-op).
+	if is_gateway_host && [[ -d /Applications/Tailscale.app ]]; then
+		install_launch_agent "com.evansenter.tailscale.plist"
+	fi
+
 	# Install sysload writer LaunchAgent (only if zellij is installed)
 	# Caches `top` output to ~/.cache/sysload every 10s so the zjstatus
 	# sysload widget can read it without spawning `top` per-tab-per-redraw.
@@ -420,10 +414,10 @@ sweep_dangling_symlinks() {
 	dotfiles_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 	repo_name="$(basename "$dotfiles_dir")"
 
-	# Look in ~ itself, then in the directories this repo links into. .openclaw and
-	# .hermes are no longer mirrored under home/, but older machines have them.
+	# Look in ~ itself, then in the directories this repo links into. .openclaw,
+	# .hermes and clawd are no longer mirrored under home/, but older machines have them.
 	local roots=() dir
-	for dir in .bin .claude .config .gemini .hermes .local/bin .openclaw .ssh .vim; do
+	for dir in .bin .claude .config .gemini .hermes .local/bin .openclaw .ssh .vim clawd; do
 		[[ -d "$HOME/$dir" && ! -L "$HOME/$dir" ]] && roots+=("$HOME/$dir")
 	done
 
@@ -687,8 +681,8 @@ install_apt_packages() {
 	echo "Installing packages via apt..."
 	local packages=(
 		bat btop cmake delta direnv eza fd ffmpeg fontconfig
-		gh git jq python3-numpy ripgrep shellcheck testdisk
-		tmux unzip vim watch xclip zoxide
+		gh git jq python3-numpy ripgrep shellcheck
+		unzip vim watch xclip zoxide
 	)
 	local to_install=()
 	for pkg in "${packages[@]}"; do
@@ -741,10 +735,6 @@ install_apt_packages() {
 		if ! command -v scc >/dev/null 2>&1; then
 			echo "Installing scc..."
 			sudo snap install scc
-		fi
-		if ! command -v gradle >/dev/null 2>&1; then
-			echo "Installing gradle..."
-			sudo snap install gradle --classic
 		fi
 	fi
 
@@ -1328,35 +1318,12 @@ install_agy_mcp_servers() {
 }
 
 configure_npm_registry() {
-	# Require gcloud and npm to be installed
-	if ! command -v gcloud >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
-		return 0
-	fi
-
-	# Check if user has an active gcloud account
-	local active_account
-	active_account=$(gcloud config get-value account 2>/dev/null) || return 0
-	if [[ -z "$active_account" ]]; then
-		return 0
-	fi
-
-	local settings
-	if settings=$(gcloud artifacts print-settings npm --project=artifact-foundry-prod --repository=ah-3p-staging-npm --location=us 2>/dev/null); then
-		echo "Configuring NPM registry credentials via gcloud..."
-
-		# Remove old/expired artifact-foundry-prod lines if present
-		if [[ -f "$HOME/.npmrc" ]]; then
-			local tmp_npmrc
-			tmp_npmrc=$(mktemp)
-			grep -v "artifact-foundry-prod" "$HOME/.npmrc" > "$tmp_npmrc" || true
-			mv "$tmp_npmrc" "$HOME/.npmrc"
-		fi
-
-		# Strip the deprecated always-auth line. Prepend a newline so the first
-		# appended line can't concatenate onto an existing ~/.npmrc entry.
-		{ printf '\n'; echo "$settings" | { grep -v "always-auth" || true; }; } >> "$HOME/.npmrc"
-		echo "NPM registry credentials configured in ~/.npmrc"
-	fi
+	# Logic lives in home/.bin/npm-auth so the ~1h access token can be refreshed
+	# on its own (`npm-auth`) without a full sync. --if-available makes it a
+	# quiet no-op on machines without gcloud/npm or Artifact Registry access.
+	local dotfiles_dir
+	dotfiles_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+	"$dotfiles_dir/home/.bin/npm-auth" --if-available || echo "  Warning: npm-auth failed; npm may return E401"
 }
 
 sync_dotfiles() {
@@ -1386,9 +1353,6 @@ sync_dotfiles() {
 		symlink_agy_configs
 		install_agy_mcp_servers
 	fi
-
-	# Install tmux plugin manager if needed
-	install_tmux_plugin_manager
 
 	# Initialize submodules if needed
 	init_submodules

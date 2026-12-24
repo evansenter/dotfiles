@@ -16,7 +16,6 @@ brew "jq"                     # JSON processor
 brew "lazygit"                # Git TUI
 brew "ripgrep"                # Fast grep
 brew "shellcheck"             # Shell script linting
-brew "tmux"                   # Terminal multiplexer
 brew "terminal-notifier" if OS.mac?  # macOS notifications
 brew "mas" if OS.mac?               # Mac App Store CLI
 brew "vim"                    # Text editor
@@ -38,7 +37,6 @@ brew "uv"                     # Python package manager
 # Build Tools
 brew "bazelisk"               # Bazel wrapper
 brew "cmake"
-brew "gradle"
 brew "sccache"                # Compile cache
 
 # Xcode-dependent (skipped if Xcode not installed)
@@ -54,7 +52,6 @@ brew "numpy"                  # IAP tunnel perf (gcloud)
 # Utilities
 brew "ffmpeg"
 brew "scc"                    # Code line counter
-brew "testdisk"               # Data recovery
 
 # Casks - Dev Tools
 cask "iterm2"                 # Requires: post-install config

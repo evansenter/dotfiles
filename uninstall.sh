@@ -66,7 +66,6 @@ if [[ $REPLY =~ ^[Yy]$ ]]; then
     echo ""
     echo "Note: This did not remove:"
     echo "  - ~/.zsh_history (your command history)"
-    echo "  - ~/.tmux/ directory (tmux plugins)"
     echo "  - Empty directories that contained symlinks"
 else
     echo "Uninstall cancelled."

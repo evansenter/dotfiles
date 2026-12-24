@@ -8,7 +8,6 @@ Minimal macOS/Linux dotfiles for a modern terminal setup with Catppuccin Mocha t
 - **Zsh** - History, completion, custom prompt with command timer
 - **Git** - Sensible defaults, delta diffs, common aliases
 - **Vim/Helix** - Catppuccin theme, sensible defaults
-- **Tmux** - Catppuccin theme, session persistence
 
 **Modern CLI tools:**
 - **bat** - `cat` with syntax highlighting
@@ -121,7 +120,6 @@ On a bare macOS install, in order:
    The `-p` run also applies `home/.macos` (Dock, Finder, keyboard, trackpad, hot corners, etc. — see [macOS system defaults](#macos-system-defaults)) and restarts Dock/Finder. Re-running `./bootstrap.sh -f` later is safe and idempotent (and restores symlinks that atomic-writing tools like btop/zellij/CC replace) — but `-f` does **not** touch system defaults, so it won't restart your Dock.
 5. **Restart the terminal** (or `source ~/.zshrc`).
 6. **Manual post-install steps** (bootstrap can't automate these):
-   - **tmux:** press `prefix + I` to install TPM plugins.
    - **iTerm2:** import the Catppuccin color preset from `vendor/iterm-catppuccin/`.
      `preferences/iTerm.json` is a separate, hand-refreshed snapshot of the profile —
      nothing installs it, and it drifts until someone re-exports it.
@@ -184,7 +182,6 @@ dotfiles/
 │   │       └── hooks.json       # Bridges Zellij status hooks
 │   ├── .exports
 │   ├── .gitconfig
-│   ├── .tmux.conf
 │   ├── .vim/
 │   ├── .vimrc
 │   ├── .zsh_prompt
