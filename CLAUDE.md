@@ -21,7 +21,7 @@ git submodule update --init --remote  # Update theme submodules
 
 ```bash
 make check          # Run all quality gates (lint, test, hooks, bootstrap)
-make lint           # Run shellcheck on all .sh files
+make lint           # Run shellcheck on all shell scripts, plus actionlint if installed
 make test           # Syntax check bash/zsh scripts
 make test-hooks     # Test hook graceful degradation
 make test-bootstrap # Test bootstrap.sh functions against a temp HOME
@@ -119,7 +119,7 @@ Files in `home/` are symlinked to `~` by `bootstrap.sh`. This allows version con
 
 LaunchAgent plists live in `~/Library/LaunchAgents/`. The external service repos (event-bus, session-analytics) have their own `make install-server`; obsidian-mcp is set up by *this* repo's bootstrap (`claude mcp add` + plist in `LaunchAgents/`, wrapper in `home/.bin/obsidian-mcp-start`, requires Obsidian with the Local REST API plugin running). Reload with `launchctl unload` + `launchctl load`.
 
-The repo-managed LaunchAgents are: `com.evansenter.obsidian-mcp` (gateway only), `com.evansenter.jellyfin` (gateway only, runs the server binary from the `jellyfin` cask headless with `DOTNET_USE_POLLING_FILE_WATCHER=1` — on macOS 27 its FSEvents config watcher blocks startup forever; don't also launch Jellyfin.app, which would fight it for port 8096), `com.evansenter.tailscale` (gateway only, opens the Standalone Tailscale app at login — the app can't run before login and doesn't coexist with the open-source `tailscaled`, and FileVault blocks pre-login daemons anyway), and `com.user.cargo-sweep` (periodic `cargo sweep`, if cargo installed).
+The repo-managed LaunchAgents are: `com.evansenter.obsidian-mcp` (gateway only), `com.evansenter.jellyfin` (gateway only, runs the server binary from the `jellyfin` cask headless with `DOTNET_USE_POLLING_FILE_WATCHER=1` — on macOS 27 its FSEvents config watcher blocks startup forever; don't also launch Jellyfin.app, which would fight it for port 8096), `com.evansenter.tailscale` (gateway only, opens the Standalone Tailscale app at login — the app can't run before login and doesn't coexist with the open-source `tailscaled`, and FileVault blocks pre-login daemons anyway), `com.evansenter.trim-logs` (daily, runs `~/.bin/trim-logs`: cuts any service log over 20 MB to its newest 5 MB), and `com.user.cargo-sweep` (periodic `cargo sweep`, if cargo installed).
 
 **Adding new LaunchAgents:** Plists go in the top-level `LaunchAgents/` directory (NOT `home/Library/LaunchAgents/`). Use `__HOME__` as a placeholder for the user's home directory — `install_launch_agent()` in bootstrap does `sed` substitution at install time. Logs go to `~/.local/log/`. Add an `install_launch_agent` call in `install_launch_agents()`, gated on the binary being present.
 

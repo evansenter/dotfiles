@@ -3,6 +3,7 @@
 # With existing apps: HOMEBREW_CASK_OPTS="--adopt" brew bundle
 
 # CLI Tools
+brew "actionlint"             # GitHub Actions linting (make lint)
 brew "bat"                    # Cat with syntax highlighting
 brew "btop"                   # System monitor
 brew "eza"                    # Modern ls
@@ -22,6 +23,8 @@ brew "vim"                    # Text editor
 brew "yazi"                   # Terminal file manager
 brew "zellij"                 # Terminal workspace
 brew "zoxide"                 # Smart cd command
+brew "zsh-autosuggestions"    # Suggest commands from history as you type
+brew "zsh-syntax-highlighting" # Color commands as you type
 brew "atuin"                  # Shell history search/sync
 brew "direnv"                 # Directory-specific env vars
 brew "glow"                   # Terminal markdown viewer

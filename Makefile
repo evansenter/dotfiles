@@ -6,10 +6,13 @@ check: lint test test-hooks test-bootstrap
 # Run shellcheck on all shell scripts (matches CI)
 lint:
 	@echo "Running shellcheck..."
-	@find . -type f -name "*.sh" \
+	@find . -type f \( -name "*.sh" -o -path "./home/.bin/*" -o -name ".macos" \) \
 		-not -path "./vendor/*" \
 		-not -path "./.git/*" \
-		-print0 | xargs -0 -r shellcheck --severity=error
+		-not -path "./.worktrees/*" \
+		-print0 | xargs -0 -r shellcheck --severity=warning
+	@if command -v actionlint >/dev/null; then echo "Running actionlint..."; actionlint; \
+		else echo "Skipping actionlint (not installed)"; fi
 
 # Run syntax checks on shell scripts
 test:

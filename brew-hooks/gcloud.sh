@@ -9,7 +9,7 @@ if ! command -v gcloud >/dev/null 2>&1; then
 fi
 
 # Check if already configured (has an active account)
-if gcloud auth list --filter="status:ACTIVE" --format="value(account)" 2>/dev/null | grep -q "@"; then
+if grep -q "@" <<<"$(gcloud auth list --filter="status:ACTIVE" --format="value(account)" 2>/dev/null)"; then
 	exit 0
 fi
 

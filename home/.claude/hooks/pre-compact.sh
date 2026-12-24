@@ -39,7 +39,6 @@ URL_ARGS=()
 # Parse input
 SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
 CWD=$(echo "$INPUT" | jq -r '.cwd // ""')
-TRIGGER=$(echo "$INPUT" | jq -r '.trigger // "auto"')
 
 [[ -z "$CWD" ]] && CWD="$PWD"
 [[ -z "$SESSION_ID" ]] && { echo "WIP checkpoint skipped (no session_id)"; exit 0; }
@@ -80,18 +79,6 @@ fi
 PR_NUMBER=""
 if command -v gh &>/dev/null && [[ -n "$BRANCH" && "$BRANCH" != "main" && "$BRANCH" != "master" ]]; then
     PR_NUMBER=$(timeout 5 gh pr view --json number -q .number 2>/dev/null || echo "")
-fi
-
-# Derive repo name (git-common-dir returns absolute path in worktrees, relative in regular repos)
-if command -v git &>/dev/null && git -C "$CWD" rev-parse --git-dir &>/dev/null; then
-    COMMON_DIR=$(git -C "$CWD" rev-parse --git-common-dir 2>/dev/null)
-    if [[ "$COMMON_DIR" == /* ]]; then
-        REPO_NAME=$(basename "$(dirname "$COMMON_DIR")")
-    else
-        REPO_NAME=$(basename "$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null)")
-    fi
-else
-    REPO_NAME=$(basename "$CWD")
 fi
 
 # Build WIP state payload (compact, readable format for event bus)

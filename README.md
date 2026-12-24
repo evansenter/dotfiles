@@ -16,6 +16,7 @@ Minimal macOS/Linux dotfiles for a modern terminal setup with Catppuccin Mocha t
 - **ripgrep** - Fast `grep` alternative
 - **fzf** - Fuzzy finder
 - **zoxide** - Smart `cd` that learns your paths
+- **zsh-autosuggestions** / **zsh-syntax-highlighting** - History suggestions (right arrow accepts) and colors as you type
 - **lazygit** - Git TUI
 - **yazi** - Terminal file manager
 - **btop** - Resource monitor
