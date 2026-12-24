@@ -164,7 +164,7 @@ Priority: `.parallel-context.md` Task → PR title → last commit message
 
 ### Merging PRs in Worktrees
 
-Use the GitHub API:
+Only merge a PR the user has approved merging. Use the GitHub API:
 ```bash
 gh api repos/{owner}/{repo}/pulls/{number}/merge -X PUT -f merge_method=squash
 ```

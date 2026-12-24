@@ -98,7 +98,7 @@ async def agent_loop(
     response = await asyncio.to_thread(
         client.messages.create,
         model=model,
-        max_tokens=4096,
+        max_tokens=16000,
         system=EVALUATION_PROMPT,
         messages=messages,
         tools=tools,
@@ -139,7 +139,7 @@ async def agent_loop(
         response = await asyncio.to_thread(
             client.messages.create,
             model=model,
-            max_tokens=4096,
+            max_tokens=16000,
             system=EVALUATION_PROMPT,
             messages=messages,
             tools=tools,
@@ -221,11 +221,12 @@ TASK_TEMPLATE = """
 
 def resolve_model(client: Anthropic, model: str) -> str:
     """Turn a family name such as "sonnet" into its newest model ID; pass full IDs through."""
-    if model not in MODEL_FAMILIES:
+    family = model.lower()
+    if family not in MODEL_FAMILIES:
         return model
-    matches = [m for m in client.models.list() if m.id.startswith(f"claude-{model}-")]
+    matches = [m for m in client.models.list() if m.id.startswith(f"claude-{family}-")]
     if not matches:
-        raise ValueError(f"No available Claude model in the '{model}' family")
+        raise ValueError(f"No available Claude model in the '{family}' family")
     return max(matches, key=lambda m: m.created_at).id
 
 
