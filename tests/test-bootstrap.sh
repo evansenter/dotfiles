@@ -149,7 +149,7 @@ test_uninstall_agents_only_with_own_links() {
     local home; home=$(mktemp -d)
     [[ -n "$home" ]] || return 1
     local repo; repo="$(cd "$SCRIPT_DIR/.." && pwd -P)"
-    local agent="$home/Library/LaunchAgents/com.evansenter.sysload.plist"
+    local agent="$home/Library/LaunchAgents/com.user.cargo-sweep.plist"
     mkdir -p "$home/stub" "${agent%/*}"
     printf '#!/bin/bash\nexit 0\n' > "$home/stub/launchctl"
     chmod +x "$home/stub/launchctl"
@@ -181,6 +181,21 @@ test_legacy_cleanup_removes_dangling_iterm_profile() {
     HOME="$home" _run_cleanup_legacy_configs || { rm -rf "$home"; return 1; }
     local ok=0
     [[ -e "$dir/dotfiles-profile.json" || -L "$dir/dotfiles-profile.json" ]] && ok=1
+    rm -rf "$home"
+    return $ok
+}
+
+test_legacy_cleanup_removes_sysload_agent() {
+    local home; home=$(mktemp -d)
+    [[ -n "$home" ]] || return 1
+    local agents="$home/Library/LaunchAgents" ok=0
+    mkdir -p "$agents" "$home/stub"
+    # Never let the real launchctl touch the live agent
+    printf '#!/bin/bash\nexit 0\n' > "$home/stub/launchctl"
+    chmod +x "$home/stub/launchctl"
+    touch "$agents/com.evansenter.sysload.plist" "$agents/com.user.cargo-sweep.plist"
+    HOME="$home" PATH="$home/stub:$PATH" _run_cleanup_legacy_configs || ok=1
+    [[ ! -e "$agents/com.evansenter.sysload.plist" && -e "$agents/com.user.cargo-sweep.plist" ]] || ok=1
     rm -rf "$home"
     return $ok
 }
@@ -598,44 +613,6 @@ test_obsidian_preflight_starts_when_upstream_up() {
     local ran=1; [[ -e "$home/server_ran" ]] && ran=0
     rm -rf "$stub" "$home"
     [[ "$ran" -eq 0 ]]   # server was exec'd
-}
-
-# sysload-writer parses `top` output into ~/.cache/sysload for the zellij widget.
-# Stub `top` with a known sample and assert the cache is written with the
-# computed CPU% (100 - idle) and RAM% (used / (used + unused)).
-test_sysload_writer_writes_cache() {
-    local writer="$SCRIPT_DIR/../home/.bin/sysload-writer"
-    [[ -f "$writer" ]] || return 1
-    local stub home; stub=$(mktemp -d); home=$(mktemp -d)
-    # CPU usage idle=85.0% -> 15%; PhysMem 20G used / 2949M unused -> 87%.
-    {
-        printf '#!/bin/bash\ncat <<EOF\n'
-        printf 'CPU usage: 5.0%% user, 10.0%% sys, 85.0%% idle\n'
-        printf 'PhysMem: 20G used (2759M wired, 3222M compressor), 2949M unused.\n'
-        printf 'EOF\n'
-    } > "$stub/top"
-    chmod +x "$stub/top"
-    PATH="$stub:$PATH" HOME="$home" bash "$writer" >/dev/null 2>&1 || true
-    local cache="$home/.cache/sysload" ok=0
-    [[ -f "$cache" ]] || ok=1
-    grep -q '15%' "$cache" 2>/dev/null || ok=1
-    grep -q '87%' "$cache" 2>/dev/null || ok=1
-    rm -rf "$stub" "$home"
-    return $ok
-}
-
-# When `top` fails, sysload-writer must exit 0 (LaunchAgent KeepAlive sanity)
-# and NOT write a cache file, so the widget keeps its last good value.
-test_sysload_writer_tolerates_top_failure() {
-    local writer="$SCRIPT_DIR/../home/.bin/sysload-writer"
-    [[ -f "$writer" ]] || return 1
-    local stub home rc=0; stub=$(mktemp -d); home=$(mktemp -d)
-    printf '#!/bin/bash\nexit 1\n' > "$stub/top"
-    chmod +x "$stub/top"
-    PATH="$stub:$PATH" HOME="$home" bash "$writer" >/dev/null 2>&1 || rc=$?
-    local wrote=1; [[ -e "$home/.cache/sysload" ]] && wrote=0
-    rm -rf "$stub" "$home"
-    [[ "$rc" -eq 0 && "$wrote" -ne 0 ]]   # exited clean, no cache written
 }
 
 # Load the REAL install_launch_agent, but redirect its dotfiles_dir (derived from
@@ -1062,6 +1039,7 @@ main() {
     run_test "deprecated GitHub MCP server is replaced" "test_github_mcp_replaces_deprecated"
     run_test "legacy cleanup removes dangling iTerm profile link" "test_legacy_cleanup_removes_dangling_iterm_profile"
     run_test "legacy cleanup keeps live iTerm profile link" "test_legacy_cleanup_keeps_live_iterm_profile"
+    run_test "legacy cleanup removes the sysload LaunchAgent" "test_legacy_cleanup_removes_sysload_agent"
     run_test "iTerm snapshot free of dynamic-profile residue" "test_iterm_snapshot_has_no_dynamic_residue"
     echo ""
 
@@ -1101,8 +1079,6 @@ main() {
     run_test "host-gating rejects non-gateway hosts" "test_gateway_host_rejects_other"
     run_test "obsidian preflight backs off when upstream down" "test_obsidian_preflight_backs_off_when_upstream_down"
     run_test "obsidian preflight starts server when upstream up" "test_obsidian_preflight_starts_when_upstream_up"
-    run_test "sysload-writer writes cache from top output" "test_sysload_writer_writes_cache"
-    run_test "sysload-writer tolerates top failure" "test_sysload_writer_tolerates_top_failure"
     run_test "launch agent substitutes __HOME__ and reloads" "test_launch_agent_substitutes_home"
     run_test "launch agent idempotent on unchanged plist" "test_launch_agent_idempotent_on_unchanged_plist"
     run_test "jellyfin agent uses polling file watcher" "test_jellyfin_agent_uses_polling_file_watcher"

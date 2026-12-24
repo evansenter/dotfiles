@@ -1,5 +1,7 @@
 # Python MCP Server Implementation Guide
 
+> **This guide's code is for v1 of the Python SDK (`mcp<2`).** In v2, `FastMCP` became `MCPServer`; see the [migration guide](https://py.sdk.modelcontextprotocol.io/v2/migration/).
+
 ## Overview
 
 This document provides Python-specific best practices and examples for implementing MCP servers using the MCP Python SDK. It covers server setup, tool registration patterns, input validation with Pydantic, error handling, and complete working examples.
@@ -40,7 +42,7 @@ The official MCP Python SDK provides FastMCP, a high-level framework for buildin
 - Decorator-based tool registration with `@mcp.tool`
 
 **For complete SDK documentation, use WebFetch to load:**
-`https://raw.githubusercontent.com/modelcontextprotocol/python-sdk/main/README.md`
+`https://raw.githubusercontent.com/modelcontextprotocol/python-sdk/v1.x/README.md`
 
 ## Server Naming Convention
 
@@ -489,14 +491,14 @@ async def advanced_search(query: str, ctx: Context) -> str:
     '''Advanced tool with context access for logging and progress.'''
 
     # Report progress for long operations
-    await ctx.report_progress(0.25, "Starting search...")
+    await ctx.report_progress(0.25, message="Starting search...")
 
     # Log information for debugging
-    await ctx.log_info("Processing query", {"query": query, "timestamp": datetime.now()})
+    await ctx.info(f"Processing query: {query}")
 
     # Perform search
     results = await search_api(query)
-    await ctx.report_progress(0.75, "Formatting results...")
+    await ctx.report_progress(0.75, message="Formatting results...")
 
     # Access server configuration
     server_name = ctx.fastmcp.name
@@ -507,20 +509,20 @@ async def advanced_search(query: str, ctx: Context) -> str:
 async def interactive_tool(resource_id: str, ctx: Context) -> str:
     '''Tool that can request additional input from users.'''
 
-    # Request sensitive information when needed
-    api_key = await ctx.elicit(
-        prompt="Please provide your API key:",
-        input_type="password"
-    )
+    class Confirmation(BaseModel):
+        confirm: bool = Field(description="Archive this resource?")
 
-    # Use the provided key
-    return await api_call(resource_id, api_key)
+    result = await ctx.elicit(message=f"Archive {resource_id}?", schema=Confirmation)
+    if result.action != "accept" or not result.data.confirm:
+        return "Cancelled"
+
+    return await archive(resource_id)
 ```
 
 **Context capabilities:**
-- `ctx.report_progress(progress, message)` - Report progress for long operations
-- `ctx.log_info(message, data)` / `ctx.log_error()` / `ctx.log_debug()` - Logging
-- `ctx.elicit(prompt, input_type)` - Request input from users
+- `ctx.report_progress(progress, total, message)` - Report progress for long operations
+- `ctx.info(message)` / `ctx.error(message)` / `ctx.debug(message)` - Logging
+- `ctx.elicit(message, schema)` - Request input from users (not for secrets such as API keys)
 - `ctx.fastmcp.name` - Access server configuration
 - `ctx.read_resource(uri)` - Read MCP resources
 
@@ -594,7 +596,7 @@ Initialize resources that persist across requests:
 from contextlib import asynccontextmanager
 
 @asynccontextmanager
-async def app_lifespan():
+async def app_lifespan(server: FastMCP):
     '''Manage resources that live for the server's lifetime.'''
     # Initialize connections, load config, etc.
     db = await connect_to_database()
@@ -611,7 +613,7 @@ mcp = FastMCP("example_mcp", lifespan=app_lifespan)
 @mcp.tool()
 async def query_data(query: str, ctx: Context) -> str:
     '''Access lifespan resources through context.'''
-    db = ctx.request_context.lifespan_state["db"]
+    db = ctx.request_context.lifespan_context["db"]
     results = await db.query(query)
     return format_results(results)
 ```
@@ -627,7 +629,8 @@ if __name__ == "__main__":
 
 # Streamable HTTP transport (for remote servers)
 if __name__ == "__main__":
-    mcp.run(transport="streamable_http", port=8000)
+    # Set the port on the constructor: FastMCP("example_mcp", port=8000)
+    mcp.run(transport="streamable-http")
 ```
 
 **Transport selection:**

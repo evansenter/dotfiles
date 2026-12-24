@@ -89,11 +89,8 @@ Fetches reviewer comments and bot reviews (inline + summary):
 ### 8. Reflect
 
 - Rate difficulty, identify friction points, note user steering
-- Pull session analytics metrics for grounded reflection
 - Publish gotchas/patterns to event bus
-- Persist repo-specific gotchas to auto-memory
-- Run `/revise-claude-md` to capture learnings
-- Spawn `improve-workflow` agent
+- Spawn the `improve-workflow` agent, which reads session analytics, saves memories, and suggests workflow improvements
 
 ## Automated Review (CI)
 
@@ -187,17 +184,6 @@ After running `bootstrap.sh` (which sets up the shared components):
    - Architecture overview
    - Project conventions Claude wouldn't infer
 
-### Updating existing repos
-
-If a repo already has `claude-code-review.yml` from before the native review migration, update it:
-- Add `Bash(gh pr review:*)` to `claude_args --allowed-tools`
-- Remove the "Check review verdict" step (if present) — the review status is the signal now
-- The centralized prompt is fetched from `main` on dotfiles, so prompt changes apply to all repos automatically
-
-### Example: genai-rs
-
-genai-rs already has most of this set up. The only gap is the `claude-code-review.yml` still has the old comment-parsing verdict step. Updating that one file brings it fully in line.
-
 ### Required infrastructure
 
 | Component | Purpose | Required? |
@@ -212,5 +198,4 @@ genai-rs already has most of this set up. The only gap is the `claude-code-revie
 - **Review prompt** (`claude-review.md`) — centralized in dotfiles, changes apply to all repos
 - **Guided development phases** — skip/add phases in `work.md` based on project complexity
 - **Security patterns** — customize file globs in `pr-review.md` security spot-check
-- **Effort guidance** — tune reasoning depth per phase in `work.md`
 - **Project CLAUDE.md** — repo-specific conventions, commands, architecture

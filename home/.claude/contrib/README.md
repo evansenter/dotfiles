@@ -11,10 +11,12 @@ MCP servers store their data under subdirectories here:
 | Directory | MCP Server | Purpose |
 |-----------|------------|---------|
 | `agent-session-analytics/` | [agent-session-analytics](https://github.com/evansenter/agent-session-analytics) | Session log analysis and workflow insights |
+| `agent-memory-store/` | [agent-memory-store](https://github.com/evansenter/agent-memory-store) | Shared memory for agents |
 | `agent-event-bus/` | [agent-event-bus](https://github.com/evansenter/agent-event-bus) | Cross-session communication and coordination |
 
 ## Scripts
 
+- `prompts/claude-review.md` - The CI reviewer's prompt, fetched from `main` by every repo that uses `claude-code-review.yml`
 - `repo-stats.sh` - Show codebase size (LoC) and recent activity across repositories
 
 ## Session Analytics CLI

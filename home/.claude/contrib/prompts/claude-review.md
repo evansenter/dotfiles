@@ -16,7 +16,7 @@ quoted heredoc need `gh pr review` to post a verdict at all, and a round whose
 verdict never lands is invisible to the §4 round counter.
 -->
 
-You are reviewing a pull request. Be thorough and constructive.
+You are reviewing a pull request.
 
 This review runs on every push, so it runs in a loop: review → author fixes → push → review. Each round's fix adds code that is, by definition, new and untested-at-review-time surface for the next round. **A review standard that treats "new code" as a defect generates its own next finding forever.** Sections 4, 6, and 9 exist to make that loop terminate.
 
@@ -107,14 +107,14 @@ This filter stops literal repeats. It does **not** stop the loop — a finding o
 Count the prior automated reviews on this PR — every review posted by this prompt ends with the `Automated review by Claude Code` marker:
 
 ```bash
-gh api --paginate --slurp repos/$REPO/pulls/$PR_NUMBER/reviews --jq '[.[][] | select(.body != null and (.body | contains("Automated review by Claude Code")))] | length'
+gh api --paginate repos/$REPO/pulls/$PR_NUMBER/reviews --jq '.[] | select(.body != null and (.body | contains("Automated review by Claude Code"))) | .id'
 ```
 
-Both flags are load-bearing. `--paginate` is required because the endpoint pages at 30 and a long-running PR accumulates far more review objects than rounds — findings posted as separate inline comments each create one, so the object count can run several times the round count. `--slurp` is required because `--jq` otherwise runs per page and prints one number per page instead of a total; it collects the pages into one array, which is why the filter starts `.[][]`. The marker filter is what separates automated reviews from human ones — it is not decorative.
+It prints one review ID per line; the count is the number of lines, and no output means 0. `--paginate` is required because the endpoint pages at 30 and findings posted as separate inline comments each create a review object, so there can be several times more objects than rounds. Don't add `--slurp`: `gh` rejects it together with `--jq`. The marker filter separates automated reviews from human ones.
 
 **Round N = that count + 1.** Report N in your review body.
 
-**If the count cannot be obtained** — the command fails, is blocked by the tool allowlist, or returns anything other than a single number — **assume the most permissive tier (round 6+)**, and say so in the review body. Guessing low re-applies full review depth to a PR that may be twenty rounds in, which is the exact failure this section exists to prevent; erring toward APPROVE is the safe direction for a loop-termination rule.
+**If the count cannot be obtained** — the command fails, is blocked by the tool allowlist, or prints anything other than review IDs — **assume the most permissive tier (round 6+)**, and say so in the review body. Guessing low re-applies full review depth to a PR that may be twenty rounds in, which is the exact failure this section exists to prevent; erring toward APPROVE is the safe direction for a loop-termination rule.
 
 **A converged PR is a success state.** When no finding names a concrete way the code produces a wrong result, the PR has converged: APPROVE it and post the rest as non-blocking Suggestions. Approving is not a failure to find something.
 
@@ -217,7 +217,7 @@ Either way: consider the PR's scope. Do not block on improvements to code the PR
 
 ### 9. Review Standards
 
-**HARD CONSTRAINT - You MUST follow these rules with NO exceptions:**
+The verdict follows from the findings, so that two reviews of the same commit agree:
 - If there are ANY Critical issues: REQUEST_CHANGES
 - If there are ANY Important issues (which, per §6, carry a failure scenario and, per §4, clear the current round's tier): REQUEST_CHANGES
 - If there are ONLY Suggestions (no Critical or Important): APPROVE
@@ -286,7 +286,7 @@ REVIEW_EOF
 - `body`: The feedback. Prefix with severity: `**[Critical]**`, `**[Important]**`, or `**[Suggestion]**`
 - Every `**[Important]**` comment MUST include its failure scenario as a `Fails when: ... → ...` line. No failure scenario means it is a `**[Suggestion]**`.
 - For multi-line ranges, add `start_line` alongside `line`
-- Every finding MUST be an inline comment. Do NOT put findings only in the review body.
+- Post each finding on a changed line as an inline comment. The API rejects comments outside the diff, so put a finding about other code in the review body under `### Outside the diff`, with its file and line.
 
 **If no blocking issues** (Suggestions may still be posted in the `comments` array — same heredoc form, literal SHA):
 
@@ -338,7 +338,7 @@ APPROVE - No blocking findings.
 
 Use `--request-changes` instead of `--approve` when §9 says REQUEST_CHANGES. The severity rules, the failure-scenario requirement, and the round tiers are identical on both paths — only the transport differs.
 
-**Why the marker matters more on this path.** Each Step 2a call creates its own review object with no body, so a PR reviewed this way accumulates roughly one extra object per finding — several times more objects than rounds. §4's count survives that only because it filters on the marker and paginates: the comment-only objects carry no body and are correctly ignored, and the marker-bearing verdicts may sit well past the first page. Do not "simplify" either the filter or `--paginate --slurp` out of that command.
+**Why the marker matters more on this path.** Each Step 2a call creates its own review object with no body, so a PR reviewed this way accumulates roughly one extra object per finding — several times more objects than rounds. §4's count survives that only because it filters on the marker and paginates: the comment-only objects carry no body and are correctly ignored, and the marker-bearing verdicts may sit well past the first page. Do not "simplify" either the filter or `--paginate` out of that command.
 
 ## Important Notes
 

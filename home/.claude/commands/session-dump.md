@@ -28,11 +28,7 @@ cross_session = ($ARGUMENTS == "cross")
 
 Skip this step if `cross_session` is true.
 
-```
-sessions = mcp__agent-event-bus__list_sessions()
-current_session = find session where cwd matches current working directory
-session_id = current_session.session_id
-```
+Use the ID from session start ("Registered on event bus as: <session_id>"). Don't look it up by working directory: several sessions can share one.
 
 ### 3. Get Messages
 
@@ -74,18 +70,10 @@ Write to `/tmp/session-dump-{timestamp}.md`:
 
 Format each message based on its `type` field. Capitalize the type for headers.
 
-### 5. Open File
+### 5. Minimal Response
 
-```bash
-${EDITOR:-less} /tmp/session-dump-{timestamp}.md
-```
-
-### 6. Minimal Response
-
-Return ONLY:
+Reply with only this line, and leave message content out of the conversation, since the point is to keep it out of context. Don't open the file yourself: an editor or pager needs a terminal, which the Bash tool doesn't have.
 
 ```
-Wrote {N} messages to /tmp/session-dump-{timestamp}.md (opened in {editor})
+Wrote {N} messages to /tmp/session-dump-{timestamp}.md
 ```
-
-Do NOT echo any message content to the conversation. The entire point is to avoid context pollution.

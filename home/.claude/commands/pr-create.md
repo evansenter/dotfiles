@@ -48,7 +48,7 @@ Run the repo's linter, formatter, and tests (see its CLAUDE.md) and confirm they
 If this returns a match, propose a live-validation step via AskUserQuestion before creating the PR:
 
 ```bash
-git diff --name-only main...HEAD | grep -qE '^home/\.claude/(hooks/|settings\.json$)'
+{ git diff --name-only "$(git merge-base origin/main HEAD)"; git ls-files --others --exclude-standard; } | grep -qE '^home/\.claude/(hooks/|settings\.json$)'
 ```
 
 CI tests static fixtures, not actual behavior in a real Claude session. For **behavioral guards** (hooks/lints/policies that BLOCK or enforce something), acceptance requires performing the violation in a fresh session and observing the guard fires.
