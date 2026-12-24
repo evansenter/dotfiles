@@ -491,14 +491,14 @@ async def advanced_search(query: str, ctx: Context) -> str:
     '''Advanced tool with context access for logging and progress.'''
 
     # Report progress for long operations
-    await ctx.report_progress(0.25, "Starting search...")
+    await ctx.report_progress(0.25, message="Starting search...")
 
     # Log information for debugging
     await ctx.info(f"Processing query: {query}")
 
     # Perform search
     results = await search_api(query)
-    await ctx.report_progress(0.75, "Formatting results...")
+    await ctx.report_progress(0.75, message="Formatting results...")
 
     # Access server configuration
     server_name = ctx.fastmcp.name
@@ -520,7 +520,7 @@ async def interactive_tool(resource_id: str, ctx: Context) -> str:
 ```
 
 **Context capabilities:**
-- `ctx.report_progress(progress, message)` - Report progress for long operations
+- `ctx.report_progress(progress, total, message)` - Report progress for long operations
 - `ctx.info(message)` / `ctx.error(message)` / `ctx.debug(message)` - Logging
 - `ctx.elicit(message, schema)` - Request input from users (not for secrets such as API keys)
 - `ctx.fastmcp.name` - Access server configuration
