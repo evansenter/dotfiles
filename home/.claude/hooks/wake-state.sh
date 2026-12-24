@@ -12,10 +12,8 @@
 # and it keeps injected keystrokes out of the one window where a permission
 # dialog can be on screen to consume them.
 #
-# Ordering note: registered LAST in both slots. In Stop that keeps it clear of
-# the load-bearing block ordering between drain-directed-events.sh and
-# enforce-insight-publish.sh (see README "Multi-Stop-hook ordering caveat") —
-# this hook never blocks, so its position cannot affect which block wins.
+# This hook never blocks, and hooks for one event run in parallel, so its place
+# in the list does not matter.
 #
 # NEVER block the session on error: every failure path exits 0.
 
