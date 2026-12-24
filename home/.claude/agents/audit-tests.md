@@ -30,15 +30,3 @@ For each: **[Category]** - Location, Problem, Recommendation, Effort
 - **[Staleness]** - `tests/auth.py::test_old` - Always passes, no assertions - Delete or rewrite - Low
 
 If missing data blocked a question, say what API or field would have answered it.
-
-## Broadcast
-
-Share flaky tests or significant patterns:
-```
-mcp__agent-event-bus__publish_event(
-  event_type: "test_flaky",  // or "pattern_found"
-  payload: "[finding]",
-  session_id: "<your-session-id>",
-  channel: "repo:<current-repo>"
-)
-```

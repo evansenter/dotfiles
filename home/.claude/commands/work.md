@@ -182,17 +182,6 @@ Rename the zellij tab to reflect the work ID (if in zellij):
 zellij action rename-tab "${ID}: <short title>" 2>/dev/null || true
 ```
 
-Publish `task_started` with your session_id (from startup: "Registered on event bus as: <session_id>"):
-
-```
-mcp__agent-event-bus__publish_event(
-  event_type: "task_started",
-  payload: "Starting work on #<issue> - <title>",
-  session_id: "<your-session-id>",
-  channel: "repo:<repo_name>"
-)
-```
-
 Mark first task `in_progress`.
 
 ---
@@ -228,36 +217,15 @@ Spawn summarize-work agent to show what's being merged:
 
 When showing the output from summarize-work, always highlight the key files to look at, and the PR URL. Include any other relevant data as well.
 
-**Always** ask user via AskUserQuestion (Merge now / Wait), adding a "Post summary to PR" option when summarize-work recommends posting (it returns the exact command). Never auto-merge. After merge:
+**Always** ask user via AskUserQuestion (Merge now / Wait), adding a "Post summary to PR" option when summarize-work recommends posting (it returns the exact command). Never auto-merge.
 
-```
-mcp__agent-event-bus__publish_event(
-  event_type: "task_completed",
-  payload: "Merged PR #<N> - <title>",
-  session_id: "<your-session-id>",
-  channel: "repo:<repo_name>"
-)
-```
-
-**Cleanup WIP state** (optional, prevents stale checkpoints):
-```
-mcp__agent-event-bus__publish_event(
-  event_type: "wip_cleared",
-  payload: "[work:<ID>] Work completed - merged PR #<N>",
-  session_id: "<your-session-id>",
-  channel: "session:<your-session-id>"
-)
-```
-
-Suggest pruning merged branches: `git fetch --prune && git for-each-ref --format='%(refname:short) %(upstream:track)' refs/heads | awk '$2 == "[gone]" {print $1}'` lists local branches whose remote is gone; delete them with `git branch -D` after confirming.
+After merge, suggest pruning merged branches: `git fetch --prune && git for-each-ref --format='%(refname:short) %(upstream:track)' refs/heads | awk '$2 == "[gone]" {print $1}'` lists local branches whose remote is gone; delete them with `git branch -D` after confirming.
 
 **Reflect**:
 - **Difficulty**: Rate Easy/Medium/Hard. What was harder than expected?
 - **Friction**: What slowed you down? (permissions, unclear code, missing tests)
 - **User steering**: Where did the user redirect you?
 - **Improvements**: What would make this easier?
-
-Publish insights to event bus with session_id (`gotcha_discovered`, `pattern_found`).
 
 Spawn improve-workflow agent — it handles memory persistence, session analytics, and workflow improvement suggestions:
 

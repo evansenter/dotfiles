@@ -64,4 +64,4 @@ Ask about each blocking decision via AskUserQuestion (up to 4 per call), recomme
 
 With `--post`, post right away; otherwise show the final response and ask "Post this response?". Use `gh issue comment` with the body via `--body-file -` and a single-quoted heredoc so `[Question]`, parens, and tables aren't shell-evaluated.
 
-Then publish `rfc_responded` (payload: `Responded to RFC #N in <repo>`) to `repo:<name>` with your session_id, and report the issue, the key points, decisions made, and follow-ups.
+Then report the issue, the key points, decisions made, and follow-ups.

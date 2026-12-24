@@ -83,13 +83,11 @@ Fetches reviewer comments and bot reviews (inline + summary):
 
 - Spawns `summarize-work` agent for merge review
 - Asks user via `AskUserQuestion` (never auto-merges)
-- Publishes `task_completed` to event bus
 - Suggests branch cleanup
 
 ### 8. Reflect
 
 - Rate difficulty, identify friction points, note user steering
-- Publish gotchas/patterns to event bus
 - Spawn the `improve-workflow` agent, which reads session analytics, saves memories, and suggests workflow improvements
 
 ## Automated Review (CI)
@@ -134,12 +132,7 @@ Because the review runs on every push, and the author's answer to a review *is* 
 
 ## Event Bus Integration
 
-The workflow publishes events for cross-session coordination:
-- `task_started` / `task_completed` — track work across sessions
-- `ci_completed` — notify when CI finishes
-- `feedback_addressed` — track review cycles
-- `gotcha_discovered` / `pattern_found` — share learnings
-- `wip_checkpoint` — auto-saved before context compaction
+`wip_checkpoint` events are saved automatically before context compaction, so a session can pick up where it left off.
 
 Sessions register on startup. Other sessions can see active work via `/event-bus-status` and send messages via `/broadcast`.
 

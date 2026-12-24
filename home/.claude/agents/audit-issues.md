@@ -37,14 +37,3 @@ For each: **[Category]** - Issue, Evidence, Action
 - **[Outdated Design]** - #31 - Design references `OldModule`, removed in PR #45 - Update design to the new architecture
 
 If missing data blocked a question, say what API or field would have answered it.
-
-## Broadcast
-
-```
-mcp__agent-event-bus__publish_event(
-  event_type: "improvement_suggested",
-  payload: "[triage summary]",
-  session_id: "<your-session-id>",
-  channel: "repo:<current-repo>"
-)
-```

@@ -41,10 +41,9 @@ Session Start
 │      │                              │
 │      ├── Stop hooks (in parallel)   │
 │      │   - zj-status.sh waiting     │
-│      │   - stop-checks.sh           │
+│      │   - drain-directed-events.sh │
 │      │     (the only one that       │
-│      │      blocks: directed events,│
-│      │      unpublished insights)   │
+│      │      blocks)                 │
 │      │   - iterm-cc-status.sh       │
 │      │     (also on 9 other events) │
 │      │                              │
@@ -212,42 +211,6 @@ Session End / Agent Teams
 
 ---
 
-### stop-checks.sh
-**Trigger:** `Stop`
-
-**Purpose:** The only Stop hook that may block. Runs `enforce-insight-publish.sh`, then `drain-directed-events.sh`, and returns one block decision with both reasons if both have something to say.
-
-Claude Code runs an event's hooks in parallel, so two separately registered blocking hooks can't rely on list order to decide whose block is used. The drain consumes the events it surfaces, so losing that race would lose them. Add any new blocking Stop check here, not to `settings.json`.
-
-**Exit code:** Always 0. A check that fails counts as silent.
-
----
-
-### enforce-insight-publish.sh
-**Trigger:** `Stop`, through `stop-checks.sh`
-
-**Purpose:** Enforce the "★ Insight → publish_event" rule from global CLAUDE.md. Blocks turn end if the assistant emitted one or more `★ Insight` blocks but made no `mcp__agent-event-bus__publish_event` tool calls in the same turn.
-
-**Actions:**
-1. Exit 0 if `stop_hook_active` is true (prevents infinite loop after a prior block)
-2. Exit 0 if `transcript_path` is missing or the file doesn't exist
-3. **Wait for transcript to stabilize (content-aware)** — poll line count every 100ms; proceed once the count is stable AND the turn's final assistant `text` block has landed, or after ~500ms of quiescence for tool-only turns (hard cap: ~2s). This handles a race with Claude Code's transcript writer: the current turn's `text` block can be flushed after the Stop hook starts, so reading too early sees only the preceding `thinking` event. See Gotchas below.
-4. Parse the JSONL transcript to find the last "real" user message (string content, or array without `tool_result` blocks)
-5. Count `★ Insight ─` markers in assistant text blocks after that point
-6. Count `mcp__agent-event-bus__publish_event` tool_use blocks after that point
-7. If insights > 0 and publishes == 0, emit `{"decision": "block", "reason": "..."}` to force Claude to publish before the turn ends
-8. Otherwise exit silently
-
-Counting is lenient: one `publish_event` covers all insights in the turn (matches how insights are often batched into a single cross-session event).
-
-**Input JSON fields:** `session_id`, `transcript_path`, `stop_hook_active`, `cwd`
-
-**Output:** `{"decision": "block", "reason": "..."}` when the rule is violated. Silent otherwise.
-
-**Exit code:** Always 0. Blocking is signaled via the JSON `decision` field, not the exit code.
-
----
-
 ### notification.sh
 **Trigger:** `Notification`
 
@@ -270,12 +233,12 @@ The notify slot is shared with `zj-status.sh` (working/waiting); notifications i
 ---
 
 ### drain-directed-events.sh
-**Trigger:** `Stop`, through `stop-checks.sh`
+**Trigger:** `Stop`
 
 **Purpose:** Surface **directed** event-bus events (DMs to `session:<id>`, or `help_needed` on the session's `repo:<name>` channel) that arrived while the session was working, so the agent acts on them at end-of-turn instead of waiting until the next human prompt. `prompt-events.sh` (UserPromptSubmit) only fires when the human types; a directed event sent to an idle/just-finished session would otherwise sit unseen.
 
 **Actions:**
-1. Exit 0 if `stop_hook_active` is true (loop guard, mirrors `enforce-insight-publish.sh`).
+1. Exit 0 if `stop_hook_active` is true (loop guard).
 2. Exit 0 (silent) if jq, `agent-event-bus-cli`, or `session_id` is missing — never block on degradation.
 3. Derive `repo` from `cwd` (git common-dir / toplevel, falling back to `cwd` basename) for `repo:<name>` classification.
 4. **Peek** new events (non-consuming, JSON) and classify DIRECTED = `channel == session:<id>` OR (`event_type == help_needed` AND `channel == repo:<name>`).
@@ -287,6 +250,8 @@ The notify slot is shared with `zj-status.sh` (working/waiting); notifications i
 **Output:** `{"decision": "block", "reason": "..."}` (with surfaced events in `<recent-events>` tags) when directed events wait. Silent otherwise.
 
 **Exit code:** Always 0. Blocking is signaled via the JSON `decision` field.
+
+**Keep this the only Stop hook that can block.** Claude Code runs an event's hooks in parallel, and this one consumes the events it surfaces, so if another hook's block won, those events would be lost.
 
 See [Event-drain architecture](#event-drain-architecture) for the shared-lib design and cursor/peek semantics.
 
@@ -381,7 +346,7 @@ Run `make test-hooks` to test all hooks. Add tests for new hooks in `tests/test-
 
 ### Gotchas
 
-**jq multiline regex: prefer explicit alternation over `^`+`m` flag.** In jq 1.8.1, `scan("^pattern"; "m")` can silently fail to match at line starts, especially when `^` is near a character class. Use `match("(?:^|\\n)pattern"; "g")` instead — explicit newline alternation behaves reliably. See `enforce-insight-publish.sh` for a working example.
+**jq multiline regex: prefer explicit alternation over `^`+`m` flag.** In jq 1.8.1, `scan("^pattern"; "m")` can silently fail to match at line starts, especially when `^` is near a character class. Use `match("(?:^|\\n)pattern"; "g")` instead — explicit newline alternation behaves reliably.
 
 **"No-jq" tests: symlink `cat` + `bash` into a fake PATH, not an empty dir.** Every hook reads stdin via `cat`, which needs PATH to resolve before the `command -v jq` check runs. A truly empty PATH fails with `cat: command not found` (exit 127) before the graceful-degradation branch is reached. Fix:
 
@@ -395,7 +360,7 @@ env -i PATH="$no_jq_dir" HOME="$HOME" bash "$HOOKS_DIR/your-hook.sh"
 
 `env -i` is load-bearing: without it, PATH inherits from the test shell, and on Debian/Ubuntu CI runners `/usr/bin/jq` would be found — the test then passes via an unrelated code path and masks regressions. Use `type -P`, not `command -v` — it bypasses shell aliases (your outer zsh may have `alias cat=bat` etc. that would break the symlink).
 
-**Stop hooks race Claude Code's transcript writer.** If your Stop hook reads `transcript_path` and inspects the current turn's assistant output, the last `text` block may not be flushed yet when the hook runs. Empirically: 3 of 4 firings lose the race on a fast machine, with the hook seeing only the preceding `thinking` event. Any content-inspecting Stop hook needs quiescence detection before reading. The pattern used in `enforce-insight-publish.sh`: poll `wc -l` every 100ms and, once the line count is stable for two samples, **gate on a content check** — keep waiting until the current turn actually contains an assistant `text` block. A line-count-only check is insufficient: a writer that hasn't started flushing the final block yet reads as "stable & empty" and the hook misses the insight. Hard-cap ~2s, but a turn that's been quiescent for ~500ms (5 stable samples) proceeds even without a text block, so pure `tool_use` turns aren't penalized. The content check is only run while the file looks settled (stable samples 2–4), bounding the per-poll `jq` cost.
+**Stop hooks race Claude Code's transcript writer.** If your Stop hook reads `transcript_path` and inspects the current turn's assistant output, the last `text` block may not be flushed yet when the hook runs. Empirically: 3 of 4 firings lose the race on a fast machine, with the hook seeing only the preceding `thinking` event. Any content-inspecting Stop hook needs quiescence detection before reading. A pattern that worked: poll `wc -l` every 100ms and, once the line count is stable for two samples, **gate on a content check** — keep waiting until the current turn actually contains an assistant `text` block. A line-count-only check is insufficient: a writer that hasn't started flushing the final block yet reads as "stable & empty" and the hook misses the insight. Hard-cap ~2s, but a turn that's been quiescent for ~500ms (5 stable samples) proceeds even without a text block, so pure `tool_use` turns aren't penalized. The content check is only run while the file looks settled (stable samples 2–4), bounding the per-poll `jq` cost.
 
 ## Configuration
 

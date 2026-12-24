@@ -219,7 +219,7 @@ Run `make test-hooks` to test all hooks. Tests verify:
 
 Add new test cases in `tests/test-hooks.sh`.
 
-**Fixture realism.** When writing a regex or string match against transcript content, sample one real `~/.claude/projects/*/<id>.jsonl` message and paste the literal bytes (or `jq -r` output) into the fixture. Don't hand-write the expected format from a mental model — Claude's output styles include details like backtick-wrapped decorators that are easy to miss until production. See the inline regex comment in `home/.claude/hooks/enforce-insight-publish.sh` for an example, and confirm a blocking hook fires by performing the violation in a real session.
+**Fixture realism.** When writing a regex or string match against transcript content, sample one real `~/.claude/projects/*/<id>.jsonl` message and paste the literal bytes (or `jq -r` output) into the fixture. Don't hand-write the expected format from a mental model — Claude's output styles include details like backtick-wrapped decorators that are easy to miss until production. Confirm a blocking hook fires by performing the violation in a real session.
 
 ## Configuration
 
@@ -259,4 +259,4 @@ See existing hooks in `home/.claude/hooks/` for examples:
 - `post-tool-failure.sh` - Recurring-error detection, feedback via `hookSpecificOutput.additionalContext`
 - `task-created.sh` / `task-completed.sh` - Task event broadcasting to event bus
 - `teammate-idle.sh` - Agent Teams idle broadcasting
-- `enforce-insight-publish.sh` - Stop-hook transcript inspection with quiescence detection; blocks via JSON `decision` field
+- `drain-directed-events.sh` - Stop hook that blocks via the JSON `decision` field
