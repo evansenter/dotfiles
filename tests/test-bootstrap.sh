@@ -673,6 +673,104 @@ STUB
     return $ok
 }
 
+test_check_services_alerts_once_per_outage() {
+    local home stub ok=0; home=$(mktemp -d); stub="$home/.local/bin"; mkdir -p "$stub"
+    # Jellyfin is down while the "broken" file exists; a 405 still counts as up
+    cat > "$stub/curl" <<STUB
+#!/bin/bash
+if [[ "\$*" == *:8096/* && -e "$home/broken" ]]; then printf 000; exit 7; fi
+if [[ "\$*" == *:8081/* ]]; then printf 405; else printf 200; fi
+STUB
+    printf '#!/bin/bash\necho "$1 $3" >> "%s/calls"\n' "$home" > "$stub/agent-event-bus-cli"
+    printf '#!/bin/bash\nexit 1\n' > "$stub/pgrep" # Obsidian closed
+    chmod +x "$stub"/*
+    run() { HOME="$home" CHECK_SERVICES_RETRY_DELAY=0 bash "$SCRIPT_DIR/../home/.bin/check-services" "$@"; }
+
+    run --alert >/dev/null || ok=1
+    [[ ! -e "$home/calls" ]] || ok=1                               # healthy: silent
+    touch "$home/broken"
+    for _ in 1 2 3; do run --alert >/dev/null || ok=1; done
+    [[ "$(cat "$home/calls")" == $'publish service_down\nnotify jellyfin is down' ]] || ok=1
+    grep -q '^DOWN  jellyfin' <<<"$(run)" || ok=1
+    run >/dev/null && ok=1                                         # exits 1 when down
+    rm "$home/broken" "$home/calls"
+    for _ in 1 2; do run --alert >/dev/null || ok=1; done
+    [[ "$(cat "$home/calls")" == $'publish service_recovered\nnotify jellyfin is back' ]] || ok=1
+    run | grep '^off   obsidian-mcp' >/dev/null || ok=1
+    unset -f run
+    rm -rf "$home"
+    return $ok
+}
+
+# A fake Mac for setup-server: every tool it calls logs to $1/calls instead
+_stub_setup_server() {
+    local home="$1" stub="$1/.local/bin" tool
+    mkdir -p "$stub" "$home/Library/LaunchAgents"
+    for tool in uv claude; do printf '#!/bin/bash\n' > "$stub/$tool"; done
+    printf '#!/bin/bash\necho "${FAKE_HOST:-mac-mini.local}"\n' > "$stub/hostname"
+    printf '#!/bin/bash\nprintf 200\n' > "$stub/curl"
+    cat > "$stub/git" <<STUB
+#!/bin/bash
+echo "clone \${@: -1}" | sed "s|$home/||" >> "$home/calls"
+mkdir -p "\${@: -1}/scripts"
+printf '#!/bin/bash\necho "push \$REMOTE_URL" >> "$home/calls"\ntouch "$home/Library/LaunchAgents/com.evansenter.agent-session-analytics-push.plist"\n' \
+    > "\${@: -1}/scripts/install-push-schedule.sh"
+chmod +x "\${@: -1}/scripts/install-push-schedule.sh"
+STUB
+    cat > "$stub/make" <<STUB
+#!/bin/bash
+name="\$(basename "\$PWD")"; [[ "\$1" == install-bridge ]] && name+=-bridge
+echo "make \$name" >> "$home/calls"
+touch "$home/Library/LaunchAgents/com.evansenter.\$name.plist"
+STUB
+    cat > "$stub/tailscale" <<STUB
+#!/bin/bash
+case "\$1 \$2" in
+    "serve status") cat "$home/served" 2>/dev/null || echo '{}' ;;
+    "serve --bg") echo "serve \$4 \$5" >> "$home/calls"
+        jq --arg p "\$4" --arg t "\$5" '.Web["x:443"].Handlers[\$p].Proxy = \$t' \
+            <<<"\$(cat "$home/served" 2>/dev/null || echo '{}')" > "$home/served.new"
+        mv "$home/served.new" "$home/served" ;;
+esac
+STUB
+    printf '#!/bin/bash\n' > "$stub/launchctl"
+    chmod +x "$stub"/*
+}
+
+test_setup_server_installs_then_leaves_alone() {
+    local home ok=0; home=$(mktemp -d); _stub_setup_server "$home"
+    HOME="$home" bash "$SCRIPT_DIR/../home/.bin/setup-server" >/dev/null 2>&1 <<<$'y\ny' || ok=1
+    [[ "$(cat "$home/calls")" == "clone projects/agent-event-bus
+clone projects/agent-session-analytics
+make agent-event-bus
+make agent-event-bus-bridge
+make agent-session-analytics
+push http://localhost:8081/mcp
+serve /agent-event-bus http://localhost:8080
+serve /agent-session-analytics http://localhost:8081
+serve /obsidian-mcp http://127.0.0.1:3010" ]] || ok=1
+
+    # Second run, with data in place: no questions, no changes
+    rm "$home/calls"
+    mkdir -p "$home"/.claude/contrib/agent-{event-bus,session-analytics}
+    touch "$home"/.claude/contrib/agent-{event-bus,session-analytics}/data.db
+    HOME="$home" bash "$SCRIPT_DIR/../home/.bin/setup-server" >/dev/null 2>&1 </dev/null || ok=1
+    [[ ! -e "$home/calls" ]] || ok=1
+    rm -rf "$home"
+    return $ok
+}
+
+test_setup_server_stops_before_changing_anything() {
+    local home ok=0; home=$(mktemp -d); _stub_setup_server "$home"
+    # No existing data and nobody saying yes to an empty database
+    HOME="$home" bash "$SCRIPT_DIR/../home/.bin/setup-server" >/dev/null 2>&1 </dev/null && ok=1
+    # Not the gateway
+    HOME="$home" FAKE_HOST=laptop bash "$SCRIPT_DIR/../home/.bin/setup-server" >/dev/null 2>&1 <<<$'y\ny' && ok=1
+    [[ ! -e "$home/calls" ]] || ok=1
+    rm -rf "$home"
+    return $ok
+}
+
 # Load the REAL install_launch_agent, but redirect its dotfiles_dir (derived from
 # BASH_SOURCE, which eval can't satisfy) at a fixture tree. Everything else —
 # __HOME__ substitution, the cmp-based idempotency guard, the launchctl reload —
@@ -1100,6 +1198,9 @@ main() {
     run_test "legacy cleanup removes the sysload LaunchAgent" "test_legacy_cleanup_removes_sysload_agent"
     run_test "trim-logs cuts only large logs" "test_trim_logs_cuts_only_large_logs"
     run_test "review token check warns only when due" "test_review_token_check_warns_only_when_due"
+    run_test "check-services alerts once per outage" "test_check_services_alerts_once_per_outage"
+    run_test "setup-server installs, then leaves things alone" "test_setup_server_installs_then_leaves_alone"
+    run_test "setup-server stops before changing anything" "test_setup_server_stops_before_changing_anything"
     run_test "iTerm snapshot free of dynamic-profile residue" "test_iterm_snapshot_has_no_dynamic_residue"
     echo ""
 
