@@ -615,6 +615,34 @@ test_obsidian_preflight_starts_when_upstream_up() {
     [[ "$ran" -eq 0 ]]   # server was exec'd
 }
 
+test_trim_logs_cuts_only_large_logs() {
+    local home ok=0; home=$(mktemp -d)
+    [[ -n "$home" ]] || return 1
+    local dir="$home/.local/log" svc="$home/.claude/contrib/some service"
+    mkdir -p "$dir" "$svc"
+    seq 1 2000 > "$dir/big.err"
+    seq 1 2000 > "$svc/svc.log"
+    seq 1 10 > "$dir/small.log"
+    seq 1 2000 > "$dir/a-unreadable.log"
+    chmod 000 "$dir/a-unreadable.log"
+    printf 'x%.0s' {1..2000} > "$dir/one-line.log"
+    seq 1 2000 > "$svc/data.db"
+    # A service keeps appending through the descriptor it already has open
+    exec 7>>"$dir/big.err"
+    HOME="$home" TRIM_LOGS_MAX_BYTES=1000 TRIM_LOGS_KEEP_BYTES=100 \
+        bash "$SCRIPT_DIR/../home/.bin/trim-logs" >/dev/null || ok=1
+    echo "after" >&7
+    exec 7>&-
+    [[ "$(tail -n 2 "$dir/big.err")" == $'2000\nafter' ]] || ok=1
+    (( $(wc -c < "$dir/big.err") <= 110 )) || ok=1
+    grep -qvE '^(1[0-9]{3}|2000|after)$' "$dir/big.err" && ok=1 # no half lines
+    (( $(wc -c < "$svc/svc.log") <= 100 )) || ok=1
+    [[ "$(wc -c < "$dir/one-line.log")" -eq 100 ]] || ok=1 # kept, not emptied
+    [[ "$(wc -l < "$dir/small.log")" -eq 10 && "$(wc -l < "$svc/data.db")" -eq 2000 ]] || ok=1
+    rm -rf "$home"
+    return $ok
+}
+
 # Load the REAL install_launch_agent, but redirect its dotfiles_dir (derived from
 # BASH_SOURCE, which eval can't satisfy) at a fixture tree. Everything else —
 # __HOME__ substitution, the cmp-based idempotency guard, the launchctl reload —
@@ -1040,6 +1068,7 @@ main() {
     run_test "legacy cleanup removes dangling iTerm profile link" "test_legacy_cleanup_removes_dangling_iterm_profile"
     run_test "legacy cleanup keeps live iTerm profile link" "test_legacy_cleanup_keeps_live_iterm_profile"
     run_test "legacy cleanup removes the sysload LaunchAgent" "test_legacy_cleanup_removes_sysload_agent"
+    run_test "trim-logs cuts only large logs" "test_trim_logs_cuts_only_large_logs"
     run_test "iTerm snapshot free of dynamic-profile residue" "test_iterm_snapshot_has_no_dynamic_residue"
     echo ""
 
