@@ -213,11 +213,7 @@ Reviewers lack your context, so check each **Implement** item against the code b
 
 Only include sections with items. Also reply to inline PR comments explaining what was done or answering questions.
 
-### 9. Broadcast (remote only)
-
-Publish `feedback_addressed` to event bus.
-
-### 10. Final Steps
+### 9. Final Steps
 
 **Local**: If fixes made, run `/pr-review local` again — but at most twice. A re-review exists to catch regressions in the fixes, not to find new polish in them. If the third pass surfaces only Suggestions, the diff has converged: report them and move on.
 

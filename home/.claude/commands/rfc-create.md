@@ -72,6 +72,4 @@ Run `gh label list --json name`. Use exactly one `priority:high|medium|low` labe
 
 With `--post`, create it right away; otherwise show the final draft and ask "Create this RFC?". Pass the body via `--body-file -` and a single-quoted heredoc so markdown tables, `[refs]`, and parens aren't shell-evaluated. Add `-R` for a cross-repo target.
 
-Then publish `rfc_created` (payload: `RFC created: #N in <repo> - <title>`) to `repo:<target>` with your session_id.
-
 Report the title, issue URL, key decisions, and any deferred questions.

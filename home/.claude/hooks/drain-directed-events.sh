@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stop check (run by stop-checks.sh): drain DIRECTED agent-event-bus events that arrived while the
+# Stop hook: drain DIRECTED agent-event-bus events that arrived while the
 # session was working, so the agent sees DMs / help requests at end-of-turn
 # instead of only on the next human prompt.
 #
@@ -23,9 +23,9 @@
 #   - When there are NO directed events we neither surface nor consume, leaving
 #     everything for prompt-events.sh to pull on the next UserPromptSubmit.
 #
-# Run by stop-checks.sh, not registered in settings.json: Claude Code runs an
-# event's hooks in parallel, so a second blocking Stop hook could win and drop
-# the events this one has already consumed.
+# Keep this the only Stop hook that can block. Claude Code runs an event's hooks
+# in parallel, so a second one could win and drop the events this one has
+# already consumed.
 #
 # NEVER block the session on error: every failure path exits 0.
 
@@ -34,7 +34,7 @@ set -euo pipefail
 # Read stdin (always consume to avoid broken pipe).
 INPUT=$(cat)
 
-# Loop guard: do not re-fire on our own block (mirrors enforce-insight-publish.sh).
+# Loop guard: do not re-fire on our own block.
 # Done before sourcing the lib / requiring the cli so the guard is robust.
 if command -v jq >/dev/null 2>&1; then
     STOP_ACTIVE=$(echo "$INPUT" | jq -r '.stop_hook_active // false')

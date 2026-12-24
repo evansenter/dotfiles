@@ -17,7 +17,7 @@ Don't wait to be asked. When you notice these patterns, surface them unprompted:
 - Documentation drifted from reality
 - Workflow friction you experienced during the session
 
-Propose concrete solutions, not just observations. For low-trigger-rate fixes, prefer memory/event-bus/docs over skill-prompt edits — skill edits tax every invocation across all sessions.
+Propose concrete solutions, not just observations. For low-trigger-rate fixes, prefer memory or docs over skill-prompt edits — skill edits tax every invocation across all sessions.
 
 Surface and propose — don't fold the improvement into the current task's diff. Proactive means noticing unprompted, not widening scope unprompted (see Model Policy → Scope).
 
@@ -55,9 +55,7 @@ Default is the `opus` alias (the current Opus) in `settings.json` for interactiv
 
 ## Reflection
 
-After significant work: share what caused friction, where you were redirected (indicates missing guidance), and what's missing. Publish insights to event bus (`gotcha_discovered`, `pattern_found`, `improvement_suggested`).
-
-**★ Insight → Event Bus:** Insights worth emitting are worth publishing. When you emit an `★ Insight` block, publish it via `mcp__agent-event-bus__publish_event` in the same response. Exception: if the insight is purely about a specific line in a specific file with zero cross-session value, don't emit the block at all. A Stop hook (`enforce-insight-publish.sh`) enforces this — violations block the turn until you publish.
+After significant work: share what caused friction, where you were redirected (indicates missing guidance), and what's missing.
 
 ## PR Workflow
 
@@ -90,7 +88,7 @@ Cross-session coordination. Sessions auto-register on startup.
 - `session:<id>` (high), `repo:<name>` (medium), `machine:<host>`/`all` (low)
 
 **Behaviors:**
-- Publish discoveries proactively: gotchas, patterns, flaky tests, blockers, improvement ideas
+- Publish only what another session needs and would not find in the repo or on GitHub, such as a gotcha or a blocker
 - When creating cross-repo issues, broadcast to `repo:<target>`
 - When user says "ask/tell `<repo>` XYZ", send `help_needed` to `repo:<repo>`
 

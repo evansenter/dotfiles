@@ -37,8 +37,7 @@ Set up a weekly scheduled loop (Routine) that runs the `audit-*` agents against 
      observe — do not apply their proposed edits and do not push code.
      You (the lead) then act on the reports: for each Critical/Important
      finding, check for an existing GitHub issue first, then file one with
-     appropriate labels. Publish an `improvement_suggested` event to the
-     event bus (channel repo:<repo>) summarizing findings and issue links.
+     appropriate labels.
      ```
 
 4. **Confirm**: show the Routine name, schedule, agents included, and how to remove it (`/schedule-audits off`).
@@ -53,6 +52,6 @@ Use the `schedule` skill to find `weekly-audit-<repo>` for the current repo, con
 
 ## Notes
 
-- Findings flow through issues + event bus, so the next interactive session picks them up via `<recent-events>` — the Routine never needs to interrupt you.
+- Findings are filed as GitHub issues, so the Routine never needs to interrupt you.
 - Keep the cadence weekly — the schedule is the token-spend control.
 - If the `schedule` skill is unavailable, say so and give the user the prompt to schedule themselves.

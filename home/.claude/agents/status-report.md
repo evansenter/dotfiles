@@ -91,15 +91,3 @@ mcp__agent-event-bus__get_events(limit=10)
 **Review permission gaps**
 - Evidence: `some-command` used N times without approval
 - Action: run the `improve-workflow` agent
-
-## Broadcast
-
-If critical blockers found, broadcast to event bus:
-```
-mcp__agent-event-bus__publish_event(
-  event_type: "help_needed",
-  payload: "[blocker description]",
-  session_id: "<your-session-id>",
-  channel: "repo:<current-repo>"
-)
-```

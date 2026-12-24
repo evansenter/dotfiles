@@ -31,15 +31,3 @@ For each: **[Category]** - Location, Problem, Impact, Recommendation, Effort
 - **[Error Handling]** - `src/api.rs:42` - Empty catch block swallows errors - Add logging and re-throw - Low
 
 If missing data blocked a question, say what API or field would have answered it.
-
-## Broadcast
-
-Share significant findings to the event bus:
-```
-mcp__agent-event-bus__publish_event(
-  event_type: "pattern_found",  // or "gotcha_discovered"
-  payload: "[finding]",
-  session_id: "<your-session-id>",
-  channel: "repo:<current-repo>"
-)
-```

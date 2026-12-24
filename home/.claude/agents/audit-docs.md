@@ -55,15 +55,3 @@ For each: **[Category]** - Location - Problem - Fix (with replacement text for r
 - **[Stale]** - `README.md:12` - `make install` no longer exists; target is `make setup` - Rewrite
 
 If missing data blocked a question, say what API or field would have answered it.
-
-## Broadcast
-
-Share significant findings:
-```
-mcp__agent-event-bus__publish_event(
-  event_type: "gotcha_discovered",
-  payload: "[finding]",
-  session_id: "<your-session-id>",
-  channel: "repo:<current-repo>"
-)
-```

@@ -1249,68 +1249,6 @@ MOCK_CLI
     [[ "$output" == *"Recurring error"* ]]
 }
 
-# ============================================================================
-# enforce-insight-publish.sh tests
-# ============================================================================
-
-test_enforce_insight_publish_syntax() {
-    bash -n "$HOOKS_DIR/enforce-insight-publish.sh"
-}
-
-test_enforce_insight_publish_graceful_no_jq() {
-    # Build a PATH that has the hook's non-jq deps (cat, bash) but NOT jq.
-    # Using /bin:/usr/bin would find /usr/bin/jq on Debian/Ubuntu CI runners
-    # and cause the test to pass via the missing-transcript branch instead —
-    # masking a regression in the no-jq path.
-    local no_jq_dir="$TEST_TMP/no-jq"
-    mkdir -p "$no_jq_dir"
-    ln -sf "$(type -P cat)" "$no_jq_dir/cat"
-    ln -sf "$(type -P bash)" "$no_jq_dir/bash"
-
-    local exit_code=0
-    echo '{"transcript_path":"/tmp/fake.jsonl"}' | \
-        env -i PATH="$no_jq_dir" HOME="$HOME" \
-        bash "$HOOKS_DIR/enforce-insight-publish.sh" >/dev/null 2>&1 || exit_code=$?
-
-    # Must exit 0 when jq is missing (cannot enforce, must not block)
-    [[ $exit_code -eq 0 ]]
-}
-
-test_enforce_insight_publish_graceful_no_transcript() {
-    local exit_code=0
-    echo '{}' | bash "$HOOKS_DIR/enforce-insight-publish.sh" >/dev/null 2>&1 || exit_code=$?
-
-    [[ $exit_code -eq 0 ]]
-}
-
-test_enforce_insight_publish_graceful_missing_transcript_file() {
-    local exit_code=0
-    echo '{"transcript_path":"/nonexistent/path.jsonl"}' | \
-        bash "$HOOKS_DIR/enforce-insight-publish.sh" >/dev/null 2>&1 || exit_code=$?
-
-    [[ $exit_code -eq 0 ]]
-}
-
-test_enforce_insight_publish_respects_stop_hook_active() {
-    # When stop_hook_active=true, must not block (prevents infinite loop)
-    local transcript="$TEST_TMP/insight-no-publish.jsonl"
-    cat > "$transcript" <<'EOF'
-{"type":"user","message":{"role":"user","content":"hi"}}
-{"type":"assistant","message":{"content":[{"type":"text","text":"`★ Insight ─────────────────────────────────────`\nfoo"}]}}
-EOF
-
-    local output
-    local exit_code=0
-    # Real jq required: the mock has no .stop_hook_active branch, so without
-    # this the guard is never exercised and the test passes vacuously
-    output=$(echo "{\"transcript_path\":\"$transcript\",\"stop_hook_active\":true}" | \
-        PATH="$(_real_jq_path):$PATH" \
-        bash "$HOOKS_DIR/enforce-insight-publish.sh" 2>&1) || exit_code=$?
-
-    # Must be silent when stop_hook_active is true
-    [[ $exit_code -eq 0 ]] && [[ -z "$output" ]]
-}
-
 # The mock jq in setup_test_env doesn't implement -s/slurp or match()/scan()
 # with complex queries. Tests that exercise the real jq pipeline discover the
 # real jq binary and prepend its directory, so they work both locally and on
@@ -1319,211 +1257,6 @@ _real_jq_path() {
     local real_jq
     real_jq=$(PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" command -v jq 2>/dev/null || true)
     [[ -n "$real_jq" ]] && dirname "$real_jq" || echo "/usr/bin"
-}
-
-test_enforce_insight_publish_blocks_insight_without_publish() {
-    # Fixture mirrors the real explanatory-output-style format: the decorator
-    # line is wrapped in literal backticks.
-    local transcript="$TEST_TMP/insight-no-publish.jsonl"
-    cat > "$transcript" <<'EOF'
-{"type":"user","message":{"role":"user","content":"tell me something"}}
-{"type":"assistant","message":{"content":[{"type":"text","text":"Here you go.\n`★ Insight ─────────────────────────────────────`\nAn observation.\n`─────────────────────────────────────────────────`"}]}}
-EOF
-
-    local output
-    local exit_code=0
-    output=$(echo "{\"transcript_path\":\"$transcript\"}" | \
-        PATH="$(_real_jq_path):$PATH" \
-        bash "$HOOKS_DIR/enforce-insight-publish.sh" 2>&1) || exit_code=$?
-
-    # Must emit a block decision JSON
-    [[ $exit_code -eq 0 ]] && \
-    [[ "$output" == *"\"decision\": \"block\""* ]] && \
-    [[ "$output" == *"★ Insight"* ]]
-}
-
-test_enforce_insight_publish_waits_for_lagged_text_block() {
-    # Regression: the writer may flush the turn's final text block AFTER the
-    # Stop hook fires. A line-count-only wait could see the not-yet-appended
-    # file as "stable & empty" and miss the insight. The content-aware wait
-    # must block until the text block actually lands.
-    local transcript="$TEST_TMP/insight-lagged.jsonl"
-    # Initial state: real user msg + assistant THINKING only (no text/insight yet).
-    cat > "$transcript" <<'EOF'
-{"type":"user","message":{"role":"user","content":"tell me something"}}
-{"type":"assistant","message":{"content":[{"type":"thinking","thinking":"considering..."}]}}
-EOF
-
-    # Simulate the writer lagging: append the final text block (insight, no
-    # publish) ~300ms after the hook starts reading.
-    ( sleep 0.3
-      printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"text","text":"Done.\n`★ Insight ─────────────────────────────────────`\nA late observation.\n`─────────────────────────────────────────────────`"}]}}' >> "$transcript"
-    ) &
-    local appender=$!
-
-    local output exit_code=0
-    output=$(echo "{\"transcript_path\":\"$transcript\"}" | \
-        PATH="$(_real_jq_path):$PATH" \
-        bash "$HOOKS_DIR/enforce-insight-publish.sh" 2>&1) || exit_code=$?
-    wait "$appender" 2>/dev/null || true
-
-    # The hook must have waited for the lagged text, then blocked on it.
-    [[ $exit_code -eq 0 ]] && \
-    [[ "$output" == *"\"decision\": \"block\""* ]] && \
-    [[ "$output" == *"★ Insight"* ]]
-}
-
-test_enforce_insight_publish_no_block_on_tool_only_turn() {
-    # A turn that ends without any assistant text block (pure tool_use) can never
-    # trip the content gate. It must still exit promptly (the ~500ms quiescence
-    # early-out, well under the 2s cap) and emit NO block decision — pinning the
-    # trade-off so a future refactor can't turn the cap into a hang or false block.
-    local transcript="$TEST_TMP/tool-only-turn.jsonl"
-    cat > "$transcript" <<'EOF'
-{"type":"user","message":{"role":"user","content":"run a tool"}}
-{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls"}}]}}
-EOF
-
-    local output exit_code=0 start end
-    start=$(date +%s)
-    output=$(echo "{\"transcript_path\":\"$transcript\"}" | \
-        PATH="$(_real_jq_path):$PATH" \
-        bash "$HOOKS_DIR/enforce-insight-publish.sh" 2>&1) || exit_code=$?
-    end=$(date +%s)
-
-    # Clean exit, no block decision, and bounded by the hard cap.
-    [[ $exit_code -eq 0 ]] && [[ -z "$output" ]] && (( end - start <= 3 ))
-}
-
-test_enforce_insight_publish_allows_insight_with_publish() {
-    local transcript="$TEST_TMP/insight-with-publish.jsonl"
-    cat > "$transcript" <<'EOF'
-{"type":"user","message":{"role":"user","content":"tell me something"}}
-{"type":"assistant","message":{"content":[{"type":"text","text":"`★ Insight ─────────────────────────────────────`\nAn observation.\n`─────────────────────────────────────────────────`"}]}}
-{"type":"assistant","message":{"content":[{"type":"tool_use","name":"mcp__agent-event-bus__publish_event","input":{"event_type":"pattern_found","payload":"x"}}]}}
-EOF
-
-    local output
-    local exit_code=0
-    output=$(echo "{\"transcript_path\":\"$transcript\"}" | \
-        PATH="$(_real_jq_path):$PATH" \
-        bash "$HOOKS_DIR/enforce-insight-publish.sh" 2>&1) || exit_code=$?
-
-    # Must be silent when a publish_event accompanies the insight
-    [[ $exit_code -eq 0 ]] && [[ -z "$output" ]]
-}
-
-test_enforce_insight_publish_allows_no_insight() {
-    local transcript="$TEST_TMP/no-insight.jsonl"
-    cat > "$transcript" <<'EOF'
-{"type":"user","message":{"role":"user","content":"hi"}}
-{"type":"assistant","message":{"content":[{"type":"text","text":"hello"}]}}
-EOF
-
-    local output
-    local exit_code=0
-    output=$(echo "{\"transcript_path\":\"$transcript\"}" | \
-        PATH="$(_real_jq_path):$PATH" \
-        bash "$HOOKS_DIR/enforce-insight-publish.sh" 2>&1) || exit_code=$?
-
-    [[ $exit_code -eq 0 ]] && [[ -z "$output" ]]
-}
-
-test_enforce_insight_publish_ignores_prior_turn_insights() {
-    # Insight in a prior turn (before the last user message) should not
-    # affect the current turn's enforcement.
-    local transcript="$TEST_TMP/prior-insight.jsonl"
-    cat > "$transcript" <<'EOF'
-{"type":"user","message":{"role":"user","content":"first"}}
-{"type":"assistant","message":{"content":[{"type":"text","text":"`★ Insight ─────────────────────────────────────`\nold insight (already dealt with)."}]}}
-{"type":"user","message":{"role":"user","content":"second"}}
-{"type":"assistant","message":{"content":[{"type":"text","text":"just a reply, no insight"}]}}
-EOF
-
-    local output
-    local exit_code=0
-    output=$(echo "{\"transcript_path\":\"$transcript\"}" | \
-        PATH="$(_real_jq_path):$PATH" \
-        bash "$HOOKS_DIR/enforce-insight-publish.sh" 2>&1) || exit_code=$?
-
-    [[ $exit_code -eq 0 ]] && [[ -z "$output" ]]
-}
-
-test_enforce_insight_publish_blocks_heavy_divider_variant() {
-    # ★ Insight ━ (U+2501 heavy) and ═ (U+2550 double) are valid variants
-    # some output styles use. Must also trigger enforcement.
-    local transcript="$TEST_TMP/heavy-divider.jsonl"
-    cat > "$transcript" <<'EOF'
-{"type":"user","message":{"role":"user","content":"tell me something"}}
-{"type":"assistant","message":{"content":[{"type":"text","text":"`★ Insight ━━━━━━━`\nHeavy divider.\n`━━━━━━━`"}]}}
-EOF
-
-    local output
-    local exit_code=0
-    output=$(echo "{\"transcript_path\":\"$transcript\"}" | \
-        PATH="$(_real_jq_path):$PATH" \
-        bash "$HOOKS_DIR/enforce-insight-publish.sh" 2>&1) || exit_code=$?
-
-    [[ $exit_code -eq 0 ]] && [[ "$output" == *"\"decision\": \"block\""* ]]
-}
-
-test_enforce_insight_publish_ignores_inline_mentions() {
-    # Casual inline mentions ("the ★ Insight ─ marker") should not trigger.
-    # Required: line-start + 3+ divider chars filters these out.
-    local transcript="$TEST_TMP/inline-mention.jsonl"
-    cat > "$transcript" <<'EOF'
-{"type":"user","message":{"role":"user","content":"explain the format"}}
-{"type":"assistant","message":{"content":[{"type":"text","text":"The ★ Insight ─ marker is how we write insights. Use `★ Insight ─` inline."}]}}
-EOF
-
-    local output
-    local exit_code=0
-    output=$(echo "{\"transcript_path\":\"$transcript\"}" | \
-        PATH="$(_real_jq_path):$PATH" \
-        bash "$HOOKS_DIR/enforce-insight-publish.sh" 2>&1) || exit_code=$?
-
-    [[ $exit_code -eq 0 ]] && [[ -z "$output" ]]
-}
-
-test_enforce_insight_publish_blocks_bare_format() {
-    # Regression: guards against a future tightening that makes the leading
-    # backtick required. The current regex treats it as optional, so the
-    # bare `★ Insight ─────` form (no backticks) must still trigger.
-    local transcript="$TEST_TMP/bare-format.jsonl"
-    cat > "$transcript" <<'EOF'
-{"type":"user","message":{"role":"user","content":"tell me something"}}
-{"type":"assistant","message":{"content":[{"type":"text","text":"intro\n★ Insight ─────────────────────────────────────\nBare format without backticks."}]}}
-EOF
-
-    local output
-    local exit_code=0
-    output=$(echo "{\"transcript_path\":\"$transcript\"}" | \
-        PATH="$(_real_jq_path):$PATH" \
-        bash "$HOOKS_DIR/enforce-insight-publish.sh" 2>&1) || exit_code=$?
-
-    [[ $exit_code -eq 0 ]] && [[ "$output" == *"\"decision\": \"block\""* ]]
-}
-
-test_enforce_insight_publish_tool_results_stay_in_turn() {
-    # A tool_result is a user-typed event but must not be treated as a
-    # turn boundary. An insight after a tool result (same turn) still
-    # requires a publish_event.
-    local transcript="$TEST_TMP/tool-result-mid-turn.jsonl"
-    cat > "$transcript" <<'EOF'
-{"type":"user","message":{"role":"user","content":"do something"}}
-{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{}}]}}
-{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"ok"}]}}
-{"type":"assistant","message":{"content":[{"type":"text","text":"`★ Insight ─────────────────────────────────────`\npost-tool observation."}]}}
-EOF
-
-    local output
-    local exit_code=0
-    output=$(echo "{\"transcript_path\":\"$transcript\"}" | \
-        PATH="$(_real_jq_path):$PATH" \
-        bash "$HOOKS_DIR/enforce-insight-publish.sh" 2>&1) || exit_code=$?
-
-    # Must still block: tool_result doesn't reset the turn.
-    [[ $exit_code -eq 0 ]] && [[ "$output" == *"\"decision\": \"block\""* ]]
 }
 
 # ============================================================================
@@ -1537,7 +1270,7 @@ EOF
 #
 # Its jq classification filter (select/length over .events[]) needs REAL jq,
 # not the setup_test_env mock. Tests that exercise the block path therefore
-# prepend $(_real_jq_path) like the enforce-insight-publish tests do.
+# prepend $(_real_jq_path).
 #
 # A purpose-built mock agent-event-bus-cli is installed per-test. It honors
 # --peek (non-consuming) vs consuming reads via a marker file, and emits JSON
@@ -1772,50 +1505,16 @@ test_drain_directed_bounded_consume_multi_event() {
     [[ "$(cat "$mark")" == "2" ]]
 }
 
-test_stop_checks_is_only_blocking_stop_hook() {
-    # Hooks for one event run in parallel, so the two blocking checks must be
-    # reached through stop-checks.sh and never registered on their own.
-    local settings="$HOOKS_DIR/../settings.json"
-    grep -q "hooks/stop-checks.sh" "$settings" &&
-        ! grep -qE "hooks/(drain-directed-events|enforce-insight-publish)\.sh" "$settings"
-}
-
-# Usage: run_stop_checks EVENTS_JSON TRANSCRIPT [CONSUME_MARK]
-run_stop_checks() {
-    printf '{"session_id":"sess-1","cwd":"/tmp","transcript_path":"%s"}' "$2" |
-        MOCK_EVENTS_JSON="$1" MOCK_CONSUME_MARK="${3:-}" PATH="$(_real_jq_path):$PATH" \
-            bash "$HOOKS_DIR/stop-checks.sh" 2>&1
-}
-
-test_stop_checks_combines_reasons() {
-    setup_mock_drain_cli
-    local dm='{"events":[{"id":7,"event_type":"help_needed","payload":"review PR 99","channel":"session:sess-1"}]}'
-    local transcript="$TEST_TMP/stop-checks.jsonl" mark="$TEST_TMP/consume-stop-checks"
-    rm -f "$mark"
-    cat > "$transcript" <<'EOF_T'
-{"type":"user","message":{"role":"user","content":"hi"}}
-{"type":"assistant","message":{"content":[{"type":"text","text":"`★ Insight ─────────`\nfoo"}]}}
-EOF_T
-
-    # Exactly one JSON object carrying both reasons, and the event was consumed
-    run_stop_checks "$dm" "$transcript" "$mark" | "$(_real_jq_path)/jq" -se '
-        length == 1 and .[0].decision == "block"
-        and (.[0].reason | contains("review PR 99") and contains("★ Insight"))' >/dev/null &&
-        [[ -e "$mark" ]]
-}
-
-test_stop_checks_passes_single_reason_through() {
-    setup_mock_drain_cli
-    local dm='{"events":[{"id":7,"event_type":"help_needed","payload":"review PR 99","channel":"session:sess-1"}]}'
-    run_stop_checks "$dm" "/nonexistent.jsonl" | "$(_real_jq_path)/jq" -se '
-        length == 1 and (.[0].reason | contains("review PR 99"))' >/dev/null
-}
-
-test_stop_checks_silent_when_nothing_blocks() {
-    setup_mock_drain_cli
-    local output exit_code=0
-    output=$(run_stop_checks '{"events":[]}' "/nonexistent.jsonl") || exit_code=$?
-    [[ $exit_code -eq 0 && -z "$output" ]]
+test_drain_is_the_only_blocking_stop_hook() {
+    # Hooks for one event run in parallel, and the drain consumes what it
+    # surfaces, so a second blocking Stop hook could lose those events.
+    local settings="$HOOKS_DIR/../settings.json" jq cmd
+    jq="$(_real_jq_path)/jq"
+    [[ "$("$jq" '[.hooks.Stop[].hooks[].command | select(endswith("/drain-directed-events.sh"))] | length' "$settings")" == 1 ]] || return 1
+    while read -r cmd; do
+        [[ "$cmd" == */drain-directed-events.sh ]] && continue
+        ! grep -qE 'decision[\\": ]+block|exit 2' "$HOOKS_DIR/$(basename "${cmd%% *}")" || return 1
+    done < <("$jq" -r '.hooks.Stop[].hooks[].command' "$settings")
 }
 
 test_drain_directed_blocks_on_help_needed_repo() {
@@ -1961,24 +1660,6 @@ main() {
     run_test "integration: happy path" "test_task_completed_happy_path"
     echo ""
 
-    echo "=== enforce-insight-publish.sh ==="
-    run_test "syntax check" "test_enforce_insight_publish_syntax"
-    run_test "graceful degradation (no jq)" "test_enforce_insight_publish_graceful_no_jq"
-    run_test "graceful degradation (no transcript_path)" "test_enforce_insight_publish_graceful_no_transcript"
-    run_test "graceful degradation (transcript file missing)" "test_enforce_insight_publish_graceful_missing_transcript_file"
-    run_test "respects stop_hook_active (loop guard)" "test_enforce_insight_publish_respects_stop_hook_active"
-    run_test "blocks insight without publish" "test_enforce_insight_publish_blocks_insight_without_publish"
-    run_test "waits for lagged text block (writer race)" "test_enforce_insight_publish_waits_for_lagged_text_block"
-    run_test "no block on tool-only turn (no text block)" "test_enforce_insight_publish_no_block_on_tool_only_turn"
-    run_test "allows insight with publish" "test_enforce_insight_publish_allows_insight_with_publish"
-    run_test "allows turns with no insight" "test_enforce_insight_publish_allows_no_insight"
-    run_test "ignores insights from prior turns" "test_enforce_insight_publish_ignores_prior_turn_insights"
-    run_test "blocks heavy/double divider variants" "test_enforce_insight_publish_blocks_heavy_divider_variant"
-    run_test "ignores inline marker mentions" "test_enforce_insight_publish_ignores_inline_mentions"
-    run_test "blocks bare format (no backticks)" "test_enforce_insight_publish_blocks_bare_format"
-    run_test "tool_result does not reset turn" "test_enforce_insight_publish_tool_results_stay_in_turn"
-    echo ""
-
     echo "=== post-tool-failure.sh ==="
     run_test "syntax check" "test_post_tool_failure_syntax"
     run_test "graceful degradation (no jq)" "test_post_tool_failure_graceful_no_jq"
@@ -2002,11 +1683,7 @@ main() {
     run_test "silent on no events (no consume)" "test_drain_directed_silent_on_no_events"
     run_test "bounded consume tracks multi-event peeked count" "test_drain_directed_bounded_consume_multi_event"
 
-    echo "=== stop-checks.sh ==="
-    run_test "only blocking Stop hook in settings.json" "test_stop_checks_is_only_blocking_stop_hook"
-    run_test "both checks block: one decision, both reasons" "test_stop_checks_combines_reasons"
-    run_test "one check blocks: passed through" "test_stop_checks_passes_single_reason_through"
-    run_test "silent when nothing blocks" "test_stop_checks_silent_when_nothing_blocks"
+    run_test "only blocking Stop hook in settings.json" "test_drain_is_the_only_blocking_stop_hook"
     run_test "lib keeps client-side --exclude (bounded-consume safety)" "test_eventbus_lib_uses_client_side_exclude"
     echo ""
 
