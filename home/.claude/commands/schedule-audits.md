@@ -55,4 +55,4 @@ Use the `schedule` skill to find `weekly-audit-<repo>` for the current repo, con
 
 - Findings flow through issues + event bus, so the next interactive session picks them up via `<recent-events>` — the Routine never needs to interrupt you.
 - Keep the cadence weekly — the schedule is the token-spend control.
-- If the `schedule` skill is unavailable (API-key auth), say so and give the user the prompt to schedule themselves.
+- If the `schedule` skill is unavailable, say so and give the user the prompt to schedule themselves.

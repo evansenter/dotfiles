@@ -55,10 +55,9 @@ CI runs: Lint, Test, Hooks, Bootstrap, claude-review.
 4. Installs Claude Code MCP servers
 5. Configures Claude Code `settings.local.json` with remote MCP URLs (skipped on gateway host)
 6. Configures Antigravity (`agy`) global rules (`GEMINI.md`) and MCP servers
-7. Installs TPM (manual `prefix + I` for plugins)
-8. Installs btop/bat/eza/glamour themes from `vendor/`, the yazi flavor via `ya pkg add`, and zellij plugins (zellij's theme is built in)
-9. Installs LaunchAgents (macOS) and cron jobs
-10. Removes dangling symlinks into this repo, so deleting a file from `home/` or `vendor/` needs no cleanup code — see `sweep_dangling_symlinks` (`cleanup_legacy_configs` covers the leftovers it can't: the iTerm2 dynamic profile and an old Linux `whisper-cli`)
+7. Installs btop/bat/eza/glamour themes from `vendor/`, the yazi flavor via `ya pkg add`, and zellij plugins (zellij's theme is built in)
+8. Installs LaunchAgents (macOS) and cron jobs
+9. Removes dangling symlinks into this repo, so deleting a file from `home/` or `vendor/` needs no cleanup code — see `sweep_dangling_symlinks` (`cleanup_legacy_configs` covers the leftovers it can't: the iTerm2 dynamic profile and an old Linux `whisper-cli`)
 
 ### Symlink Pattern
 
