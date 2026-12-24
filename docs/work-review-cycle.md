@@ -113,7 +113,7 @@ The `claude-code-review.yml` workflow runs on every PR push:
 |-------|-----------|-------------|
 | 1 | Critical and Important | At most 5 |
 | 2 | Critical and Important | Real failures only |
-| 3–5 | The same, minus code that exists only because of an earlier fix | Real failures only |
+| 3–5 | Any Critical, plus Important except in code that exists only because of an earlier fix (regressions still block) | Real failures only |
 | 6+ | Only Critical, or a regression against earlier behavior | Real failures only |
 
 Later rounds drop other suggestions because authors tend to act on them, and each push starts another round: one docs PR took nine rounds that way.

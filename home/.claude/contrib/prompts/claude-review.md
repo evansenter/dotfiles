@@ -48,7 +48,7 @@ If the command fails or prints anything else, use the round 6+ rules and say so 
 |-------|----------------|-------------|
 | 1 | Critical and Important (§3) | At most 5 |
 | 2 | Critical and Important | Real failures only |
-| 3–5 | Critical and Important, except findings about code that only exists because of an earlier round's fix, unless that fix broke something that worked | Real failures only |
+| 3–5 | Any Critical. Important too, except in code that only exists because of an earlier round's fix, unless that fix broke something that worked | Real failures only |
 | 6+ | Critical, or something that worked before this PR or in an earlier round of it and is now broken | Real failures only |
 
 "Real failures only" means a finding with a concrete failure (§3) that this round's rule stops from blocking: post it as a Suggestion so it isn't lost, and nothing else.
@@ -70,7 +70,7 @@ Two cases also count as Important, in rounds 1–2 only:
 
 **Suggestion:** anything else worth the author's time, such as an untested internal branch, or documentation this PR made wrong. Leave out wording preferences, style, equally good alternatives and anything CI already checks.
 
-If you're torn between Important and Suggestion, choose Suggestion: two reviews of the same commit should agree.
+If you're torn between Important and Suggestion, choose Suggestion: two reviews of the same commit should agree. If it might be a real failure, post it in any round.
 
 **Scope.** Don't raise problems in code the PR didn't touch, unless the PR breaks it. If the title, body, labels or draft state mark the PR as an experiment, prototype, spike, POC or RFC, judge whether it works for that purpose, not whether it's ready for production. A guard, check or validation the PR adds is always in scope: one that can be bypassed or never fires is a bug, whatever the PR's maturity.
 
