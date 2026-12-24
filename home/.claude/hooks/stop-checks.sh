@@ -7,7 +7,8 @@
 # then lose out to the other hook's block, so nobody would see them.
 #
 # The drain runs last because it consumes what it surfaces: nothing slow may
-# sit between that and printing the result.
+# sit between that and printing the result. The insight check can wait up to 2s
+# for the transcript, so keep it first even though that delays the drain.
 #
 # NEVER block the session on error: a check that fails counts as silent.
 
