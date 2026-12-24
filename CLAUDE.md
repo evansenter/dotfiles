@@ -13,7 +13,7 @@ Minimal dotfiles for zsh, git, vim, and tmux. Supports macOS (Homebrew), Debian/
 ./bootstrap.sh -f        # Sync dotfiles without confirmation
 ./bootstrap.sh -p        # Also pull latest and install/update packages
 ./bootstrap.sh -f -p     # Full sync without confirmation
-./uninstall.sh           # Remove symlinks
+./uninstall.sh           # Remove symlinks and LaunchAgents
 git submodule update --init --remote  # Update theme submodules
 ```
 
@@ -24,7 +24,7 @@ make check          # Run all quality gates (lint, test, hooks, bootstrap)
 make lint           # Run shellcheck on all .sh files
 make test           # Syntax check bash/zsh scripts
 make test-hooks     # Test hook graceful degradation
-make test-bootstrap # Test naming consistency, URL migration, cron
+make test-bootstrap # Test bootstrap.sh functions against a temp HOME
 ```
 
 CI runs: Lint, Test, Hooks, Bootstrap, claude-review.
@@ -58,7 +58,7 @@ CI runs: Lint, Test, Hooks, Bootstrap, claude-review.
 7. Installs TPM (manual `prefix + I` for plugins)
 8. Installs bat/yazi/zellij themes from `vendor/`
 9. Installs LaunchAgents (macOS) and cron jobs
-10. Clears stale symlinks for configs the repo no longer tracks (OpenClaw, spotify-player, iTerm2 dynamic profile) — see `cleanup_legacy_configs`
+10. Removes dangling symlinks into this repo, so deleting a file from `home/` or `vendor/` needs no cleanup code — see `sweep_dangling_symlinks` (`cleanup_legacy_configs` covers the leftovers it can't: the iTerm2 dynamic profile and an old Linux `whisper-cli`)
 
 ### Symlink Pattern
 

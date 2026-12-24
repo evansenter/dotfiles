@@ -29,7 +29,7 @@ test-hooks:
 	@echo "Running hook tests..."
 	@./tests/test-hooks.sh
 
-# Run bootstrap tests (naming consistency, URL migration)
+# Run bootstrap tests (functions run against a temp HOME)
 test-bootstrap:
 	@echo "Running bootstrap tests..."
 	@./tests/test-bootstrap.sh

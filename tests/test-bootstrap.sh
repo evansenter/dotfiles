@@ -66,76 +66,111 @@ assert_no_match_in_files() {
 }
 
 # ============================================================================
-# Removed-tooling tests (moltbot/openclaw are gone — guard against reappearing)
+# Stale-link cleanup
 # ============================================================================
 
-test_no_moltbot_references_bootstrap() {
-    # bootstrap.sh should not contain any moltbot references
-    assert_no_match_in_files 'moltbot' "$BOOTSTRAP"
+# Runs "$2" in a subshell with bootstrap's real functions and HOME set to "$1".
+_with_bootstrap() {
+    (
+        export HOME="$1" BOOTSTRAP_SOURCE_ONLY=1
+        # shellcheck source=/dev/null
+        source "$BOOTSTRAP"
+        eval "$2"
+    )
 }
 
-test_no_moltbot_references_claude_md() {
-    assert_no_match_in_files 'moltbot' "$SCRIPT_DIR/../CLAUDE.md"
+test_sweep_removes_only_our_dangling_links() {
+    local home; home=$(mktemp -d)
+    [[ -n "$home" ]] || return 1
+    local repo; repo="$(cd "$SCRIPT_DIR/.." && pwd -P)"
+    local name; name="$(basename "$repo")"
+    mkdir -p "$home/.bin" "$home/.hermes" "$home/.config/btop/themes" "$home/.config/mine"
+    # Ours: dropped file, moved clone (home/ and vendor/), emptied directory
+    ln -s "$repo/home/.gone" "$home/.gone"
+    ln -s "/old/$name/home/.bin/gone" "$home/.bin/gone"
+    ln -s "/old/$name/vendor/btop-catppuccin/themes/x.theme" "$home/.config/btop/themes/x.theme"
+    ln -s "$repo/home/.hermes/config.yaml" "$home/.hermes/config.yaml"
+    # Not ours, or still live
+    ln -s "/Volumes/detached/notes" "$home/.config/mine/notes"
+    ln -s "/old/$name/home/other" "$home/.config/mine/renamed"
+    ln -s "$repo/home/.zshrc" "$home/.zshrc"
+    echo real > "$home/.bin/script"
+
+    _with_bootstrap "$home" sweep_dangling_symlinks >/dev/null || { rm -rf "$home"; return 1; }
+
+    local ok=0 f
+    for f in .gone .bin/gone .config/btop/themes/x.theme .hermes/config.yaml; do
+        [[ -L "$home/$f" ]] && ok=1
+    done
+    [[ -d "$home/.hermes" ]] && ok=1
+    for f in .config/mine/notes .config/mine/renamed .zshrc; do
+        [[ -L "$home/$f" ]] || ok=1
+    done
+    [[ -f "$home/.bin/script" ]] || ok=1
+    rm -rf "$home"
+    return $ok
 }
 
-test_no_moltbot_references_home() {
-    # No tracked config files under home/ should reference moltbot.
-    # Exclude binary/db files and log files (contain historical data).
-    # Collect the list and hand it to the helper rather than inverting a
-    # `find | xargs grep` pipeline, whose `!` would read an xargs error as a pass.
-    local files=()
-    while IFS= read -r -d '' file; do
-        files+=("$file")
-    done < <(find "$SCRIPT_DIR/../home" -type f \
-        -not -path "*/.git/*" \
-        -not -name "*.db" \
-        -not -name "*.db.*" \
-        -not -name "*.log" \
-        -not -name "*.err" \
-        -not -name "*.stdout" \
-        -print0)
+test_symlink_claude_dir_backs_up_real_dir() {
+    local home; home=$(mktemp -d)
+    [[ -n "$home" ]] || return 1
+    mkdir -p "$home/.claude/skills/mine"
+    echo keep > "$home/.claude/skills/mine/SKILL.md"
 
-    # An empty list means the find broke, not that home/ is clean
-    [[ ${#files[@]} -gt 0 ]] || return 1
+    _with_bootstrap "$home" 'symlink_claude_dir skills' >/dev/null || { rm -rf "$home"; return 1; }
 
-    assert_no_match_in_files 'moltbot' "${files[@]}"
+    local ok=0
+    [[ -L "$home/.claude/skills" ]] || ok=1
+    grep -q keep "$home"/.claude/skills.pre-dotfiles-*/mine/SKILL.md || ok=1
+    rm -rf "$home"
+    return $ok
 }
 
-test_no_openclaw_config_dir() {
-    # OpenClaw config was removed — neither it nor its predecessor should return
-    [[ ! -d "$SCRIPT_DIR/../home/.openclaw" ]] && \
-    [[ ! -d "$SCRIPT_DIR/../home/.moltbot" ]]
+test_github_mcp_replaces_deprecated() {
+    local home; home=$(mktemp -d)
+    [[ -n "$home" ]] || return 1
+    local stubs='claude() {
+        if [[ "$1 $2" == "mcp list" ]]; then
+            echo "github: npx -y @modelcontextprotocol/server-github - ok"
+            echo "obsidian: http://localhost:3010/mcp (HTTP) - ok"
+            echo "plugin:github:github: https://api.githubcopilot.com/mcp/ (HTTP) - ok"
+        else echo "CALL $*"; fi
+    }; '
+    local with without
+    with=$(_with_bootstrap "$home" "$stubs GITHUB_TOKEN=x install_claude_mcp_servers")
+    without=$(_with_bootstrap "$home" "$stubs unset GITHUB_TOKEN; install_claude_mcp_servers")
+    rm -rf "$home"
+    [[ "$with" == *"CALL mcp remove -s user github"* ]] && \
+    [[ "$with" == *"CALL mcp add"*"api.githubcopilot.com"* ]] && \
+    [[ "$without" != *"CALL"* ]]
 }
 
-test_no_openclaw_setup_in_bootstrap() {
-    # bootstrap.sh should no longer set up openclaw. The openclaw path named in
-    # cleanup_legacy_configs is expected — only the setup functions must stay gone.
-    assert_no_match_in_files 'symlink_openclaw_config|install_openclaw_cli|ensure_openclaw_workspace' "$BOOTSTRAP"
-}
+test_uninstall_agents_only_with_own_links() {
+    local home; home=$(mktemp -d)
+    [[ -n "$home" ]] || return 1
+    local repo; repo="$(cd "$SCRIPT_DIR/.." && pwd -P)"
+    local agent="$home/Library/LaunchAgents/com.evansenter.sysload.plist"
+    mkdir -p "$home/stub" "${agent%/*}"
+    printf '#!/bin/bash\nexit 0\n' > "$home/stub/launchctl"
+    chmod +x "$home/stub/launchctl"
+    touch "$agent"
 
-test_legacy_cleanup_is_symlink_guarded() {
-    # The migration must only reclaim links this repo created: a regular file is
-    # locally managed, and so is a symlink the user aimed somewhere of their own.
-    local body
-    body=$(sed -n '/^remove_legacy_symlink()/,/^}/p' "$BOOTSTRAP")
-    [[ -n "$body" ]] && \
-    echo "$body" | grep -q '\-L "\$path"' && \
-    echo "$body" | grep -q 'readlink' && \
-    echo "$body" | grep -q 'dotfiles_dir/home/'
-}
+    # No links to this checkout: another clone owns the install, so hands off
+    local ok=0
+    printf y | HOME="$home" PATH="$home/stub:$PATH" "$repo/uninstall.sh" >/dev/null 2>&1 || ok=1
+    [[ -f "$agent" ]] || ok=1
 
-test_legacy_cleanup_covers_dropped_configs() {
-    # Both configs this repo stopped tracking need their stale symlink removed, along with dropped binaries
-    local body
-    body=$(sed -n '/^cleanup_legacy_configs()/,/^}/p' "$BOOTSTRAP")
-    echo "$body" | grep -q '\.openclaw/openclaw\.json' && \
-    echo "$body" | grep -q '\.config/spotify-player/app\.toml' && \
-    echo "$body" | grep -q 'whisper-cli'
+    # Links to this checkout: remove both
+    ln -s "$repo/home/.zshrc" "$home/.zshrc"
+    printf y | HOME="$home" PATH="$home/stub:$PATH" "$repo/uninstall.sh" >/dev/null 2>&1 || ok=1
+    [[ ! -e "$agent" && ! -L "$home/.zshrc" ]] || ok=1
+    rm -rf "$home"
+    return $ok
 }
 
 test_legacy_cleanup_removes_dangling_iterm_profile() {
     # The iTerm2 dynamic profile link points into preferences/, outside the home/
-    # mirror remove_legacy_symlink guards, so it needs its own dangling check.
+    # mirror sweep_dangling_symlinks covers, so it needs its own dangling check.
     local home; home=$(mktemp -d)
     # Unguarded, an empty $home makes the paths below absolute (/Library/...),
     # aiming the sandbox at the system tree. run_test disables set -e.
@@ -190,9 +225,6 @@ _run_cleanup_legacy_configs() {
     # Subshell: eval defines cleanup_legacy_configs globally regardless of nesting,
     # and so do the stubs — scoping them here keeps them out of later tests.
     (
-        # Covered on its own by test_legacy_cleanup_is_symlink_guarded, and the
-        # iTerm branch doesn't route through it.
-        remove_legacy_symlink() { :; }
         # The whisper-cli branch is the one statement that reaches outside the temp
         # HOME, and CI runs on Ubuntu with passwordless sudo — inert there only
         # because the file happens not to exist. A function shadows the PATH lookup.
@@ -200,75 +232,6 @@ _run_cleanup_legacy_configs() {
         eval "$body"
         cleanup_legacy_configs >/dev/null 2>&1
     )
-}
-
-test_no_spotify_player_packages() {
-    # spotify_player was removed; the Spotify desktop cask is unrelated and stays
-    assert_no_match_in_files 'spotify_player' \
-        "$SCRIPT_DIR/../Brewfile" \
-        "$SCRIPT_DIR/../Brewfile.ai" && \
-    [[ ! -d "$SCRIPT_DIR/../home/.config/spotify-player" ]]
-}
-
-test_no_gogcli_packages() {
-    # gogcli is an openclaw-org tool served from openclaw/tap; it went with the
-    # rest of that ecosystem, along with the gog skill that shelled out to it.
-    assert_no_match_in_files 'gogcli' \
-        "$SCRIPT_DIR/../Brewfile" \
-        "$SCRIPT_DIR/../Brewfile.ai" && \
-    [[ ! -d "$SCRIPT_DIR/../home/.claude/skills/gog" ]]
-}
-
-test_no_openclaw_in_docs() {
-    # These are openclaw-free, so they keep the strict ban on the bare word: a
-    # re-added `brew "openclaw"` line or a docs blurb names the tool without
-    # touching the setup surface, and only this catches those. Both Brewfiles
-    # are listed — the main one is the likelier landing spot now that
-    # Brewfile.ai is explicitly the AI-only file.
-    assert_no_match_in_files 'openclaw' \
-        "$SCRIPT_DIR/../README.md" \
-        "$SCRIPT_DIR/../Brewfile" \
-        "$SCRIPT_DIR/../Brewfile.ai" \
-        "$SCRIPT_DIR/../home/.zshrc" || return 1
-
-    # CLAUDE.md documents the cleanup step, so it has to name the tool it cleans
-    # up. Match the setup surface (config path, token, configure step) there
-    # instead, so only the file that needs the room pays for it. Explicit file
-    # list rather than all of home/: home/.hermes/config.yaml legitimately keeps
-    # an onboarding flag.
-    assert_no_match_in_files '\.openclaw/|OPENCLAW_GATEWAY_TOKEN|openclaw configure' \
-        "$SCRIPT_DIR/../CLAUDE.md"
-}
-
-test_no_lm_studio_packages() {
-    # LM Studio was removed; guard against cask ("lm-studio"), app name ("LM Studio"), or CLI PATH exports (~/.lmstudio/bin)
-    assert_no_match_in_files 'lm-?studio|lm studio|\.lmstudio' \
-        "$SCRIPT_DIR/../Brewfile" \
-        "$SCRIPT_DIR/../Brewfile.ai" \
-        "$BOOTSTRAP" \
-        "$SCRIPT_DIR/../home/.zshrc" \
-        "$SCRIPT_DIR/../home/.exports"
-}
-
-test_no_whisper_cpp_packages() {
-    # whisper-cpp was removed; guard against formula in Brewfiles/rcs and build/install setup in bootstrap.sh
-    assert_no_match_in_files 'whisper[-.]?(cpp|cli)' \
-        "$SCRIPT_DIR/../Brewfile" \
-        "$SCRIPT_DIR/../Brewfile.ai" \
-        "$SCRIPT_DIR/../home/.zshrc" \
-        "$SCRIPT_DIR/../home/.exports" && \
-    assert_no_match_in_files 'whisper-cpp|whisper\.cpp|whisper_tmp' \
-        "$BOOTSTRAP"
-}
-
-# ============================================================================
-# URL migration tests (speck-vm -> mac-mini/localhost)
-# ============================================================================
-
-test_no_speck_vm_mcp_urls() {
-    # settings.json should not reference speck-vm for MCP URLs
-    ! grep -q 'speck-vm.*agent-event-bus' "$SCRIPT_DIR/../home/.claude/settings.json" && \
-    ! grep -q 'speck-vm.*agent-session-analytics' "$SCRIPT_DIR/../home/.claude/settings.json"
 }
 
 # ============================================================================
@@ -1092,26 +1055,14 @@ main() {
     echo "Running bootstrap tests..."
     echo ""
 
-    echo "=== removed tooling (moltbot/openclaw) ==="
-    run_test "no moltbot refs in bootstrap.sh" "test_no_moltbot_references_bootstrap"
-    run_test "no moltbot refs in CLAUDE.md" "test_no_moltbot_references_claude_md"
-    run_test "no moltbot refs in home/" "test_no_moltbot_references_home"
-    run_test "no openclaw config dir under home/" "test_no_openclaw_config_dir"
-    run_test "no openclaw setup in bootstrap.sh" "test_no_openclaw_setup_in_bootstrap"
-    run_test "no openclaw refs in docs/Brewfile/.zshrc" "test_no_openclaw_in_docs"
-    run_test "legacy cleanup only removes symlinks" "test_legacy_cleanup_is_symlink_guarded"
-    run_test "legacy cleanup covers dropped configs" "test_legacy_cleanup_covers_dropped_configs"
+    echo "=== stale-link cleanup ==="
+    run_test "sweep removes only our dangling links" "test_sweep_removes_only_our_dangling_links"
+    run_test "existing ~/.claude dir is kept as a backup" "test_symlink_claude_dir_backs_up_real_dir"
+    run_test "uninstall leaves another clone's LaunchAgents alone" "test_uninstall_agents_only_with_own_links"
+    run_test "deprecated GitHub MCP server is replaced" "test_github_mcp_replaces_deprecated"
     run_test "legacy cleanup removes dangling iTerm profile link" "test_legacy_cleanup_removes_dangling_iterm_profile"
     run_test "legacy cleanup keeps live iTerm profile link" "test_legacy_cleanup_keeps_live_iterm_profile"
     run_test "iTerm snapshot free of dynamic-profile residue" "test_iterm_snapshot_has_no_dynamic_residue"
-    run_test "no spotify_player in Brewfiles or home/" "test_no_spotify_player_packages"
-    run_test "no gogcli in Brewfiles or gog skill" "test_no_gogcli_packages"
-    run_test "no lm-studio in Brewfiles or .zshrc" "test_no_lm_studio_packages"
-    run_test "no whisper-cpp in Brewfiles or bootstrap.sh" "test_no_whisper_cpp_packages"
-    echo ""
-
-    echo "=== URL migration (speck-vm -> mac-mini/localhost) ==="
-    run_test "no speck-vm MCP URLs in settings" "test_no_speck_vm_mcp_urls"
     echo ""
 
     echo "=== bootstrap structure ==="

@@ -24,7 +24,7 @@ set -euo pipefail
 # Consume stdin (required for hooks — must be before any exit)
 INPUT=$(cat)
 
-# No default. zj-status.sh and tmux-status.sh use `${1:-waiting}`, and that is
+# No default. zj-status.sh uses `${1:-waiting}`, and that is
 # fine for a status bar — but this argument decides whether a wake may be
 # injected, and defaulting a MISSING one to `idle` fails OPEN: a miswiring
 # would silently disable the gate and let a wake land mid-turn, which is the
