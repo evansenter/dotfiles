@@ -397,13 +397,6 @@ install_launch_agents() {
 	if is_gateway_host && [[ -d /Applications/Tailscale.app ]]; then
 		install_launch_agent "com.evansenter.tailscale.plist"
 	fi
-
-	# Install sysload writer LaunchAgent (only if zellij is installed)
-	# Caches `top` output to ~/.cache/sysload every 10s so the zjstatus
-	# sysload widget can read it without spawning `top` per-tab-per-redraw.
-	if command -v zellij >/dev/null 2>&1; then
-		install_launch_agent "com.evansenter.sysload.plist"
-	fi
 }
 
 # Remove dangling symlinks left behind when this repo drops a file or its clone
@@ -463,6 +456,15 @@ cleanup_legacy_configs() {
 	# /usr/local/bin/whisper-cli is a Homebrew symlink — leave it for brew.
 	if [[ "$(uname)" == "Linux" ]] && [[ -f "/usr/local/bin/whisper-cli" && ! -L "/usr/local/bin/whisper-cli" ]]; then
 		sudo -n rm -f "/usr/local/bin/whisper-cli" 2>/dev/null || true
+	fi
+
+	# The zellij CPU/RAM widget's LaunchAgent. Agents are copies, not symlinks, so
+	# the dangling-link sweep misses it and it would keep failing every 10s.
+	local sysload_agent="$HOME/Library/LaunchAgents/com.evansenter.sysload.plist"
+	if [[ -f "$sysload_agent" ]]; then
+		echo "Removing legacy sysload LaunchAgent"
+		launchctl bootout "gui/$(id -u)/com.evansenter.sysload" 2>/dev/null || true
+		rm -f "$sysload_agent" "$HOME/.cache/sysload"
 	fi
 }
 
