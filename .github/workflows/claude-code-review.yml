@@ -65,7 +65,6 @@ jobs:
 
             Use the REPO and PR_NUMBER variables provided above.
           # Tools required by the centralized prompt (see contrib/prompts/claude-review.md).
-          # Model: the opus alias — matches the interactive Claude Code default in
-          # home/.claude/settings.json, at well under half Fable's per-token price.
-          # Bump to --model fable if review depth on a given repo turns out to need it.
-          claude_args: '--model opus --allowed-tools "Read,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr review:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh api:*)"'
+          # Model: pinned, because the action's "opus" alias can lag behind the newest Opus.
+          # Change it here when a newer one ships.
+          claude_args: '--model claude-opus-5-6 --allowed-tools "Read,Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh pr comment:*),Bash(gh pr review:*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh api:*)"'
