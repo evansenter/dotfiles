@@ -280,8 +280,8 @@ test_sync_dotfiles_wires_agy_setup() {
     # sync_dotfiles must invoke symlink_agy_configs and install_agy_mcp_servers
     local sync_body
     sync_body=$(sed -n '/^sync_dotfiles()/,/^}/p' "$BOOTSTRAP")
-    echo "$sync_body" | grep -v '^\s*#' | grep -q 'symlink_agy_configs' && \
-    echo "$sync_body" | grep -v '^\s*#' | grep -q 'install_agy_mcp_servers'
+    grep -q 'symlink_agy_configs' <<<"$(grep -v '^\s*#' <<<"$sync_body")" && \
+    grep -q 'install_agy_mcp_servers' <<<"$(grep -v '^\s*#' <<<"$sync_body")"
 }
 
 test_prompt_ai_install_detects_installed_assistant() {
@@ -368,7 +368,7 @@ test_sync_dotfiles_no_package_install() {
     # handled by the PULL guard so they only run with --pull
     local sync_body
     sync_body=$(sed -n '/^sync_dotfiles()/,/^}/p' "$BOOTSTRAP")
-    ! echo "$sync_body" | grep -v '^\s*#' | grep -qE 'install_brew_packages|install_packages|install_apt_packages|install_steamos_packages'
+    ! grep -qE 'install_brew_packages|install_packages|install_apt_packages|install_steamos_packages' <<<"$(grep -v '^\s*#' <<<"$sync_body")"
 }
 
 test_no_documents_projects_refs() {
@@ -407,7 +407,7 @@ test_steamos_no_usr_local() {
     # install_steamos_packages should not write to /usr/local (comments ok)
     local steamos_func
     steamos_func=$(sed -n '/^install_steamos_packages()/,/^}/p' "$BOOTSTRAP")
-    ! echo "$steamos_func" | grep -v '^\s*#' | grep -q '/usr/local'
+    ! grep -q '/usr/local' <<<"$(grep -v '^\s*#' <<<"$steamos_func")"
 }
 
 # ============================================================================
@@ -490,9 +490,9 @@ WRAPPER
 test_flag_help() {
     local output
     output=$("$BOOTSTRAP" --help 2>&1)
-    echo "$output" | grep -q "Usage:" && \
-    echo "$output" | grep -q "\-f, --force" && \
-    echo "$output" | grep -q "\-p, --pull"
+    grep -q "Usage:" <<<"$output" && \
+    grep -q "\-f, --force" <<<"$output" && \
+    grep -q "\-p, --pull" <<<"$output"
 }
 
 test_flag_force_only() {
@@ -646,8 +646,8 @@ test_launch_agent_substitutes_home() {
 
 test_jellyfin_agent_uses_polling_file_watcher() {
     # Without it the server hangs before logging or binding 8096 on macOS 27
-    grep -A1 'DOTNET_USE_POLLING_FILE_WATCHER' "$SCRIPT_DIR/../LaunchAgents/com.evansenter.jellyfin.plist" \
-        | grep -q '<string>1</string>'
+    grep -q '<string>1</string>' <<<"$(grep -A1 'DOTNET_USE_POLLING_FILE_WATCHER' \
+        "$SCRIPT_DIR/../LaunchAgents/com.evansenter.jellyfin.plist")"
 }
 
 test_launch_agent_idempotent_on_unchanged_plist() {
@@ -662,7 +662,7 @@ test_launch_agent_idempotent_on_unchanged_plist() {
     local out
     out=$(PATH="$stub:$PATH" HOME="$home" TEST_DOTFILES_DIR="$root" install_launch_agent "test.plist" 2>&1)
     local ok=0
-    echo "$out" | grep -q 'Installing' && ok=1                      # no reinstall message
+    grep -q 'Installing' <<<"$out" && ok=1                      # no reinstall message
     [[ -s "$home/launchctl.calls" ]] && ok=1                        # launchctl not called again
     rm -rf "$root" "$home" "$stub"
     return $ok
@@ -903,7 +903,7 @@ test_pull_latest_unsets_reexec_marker() {
 test_source_only_ignored_when_executed() {
     local out rc=0
     out=$(BOOTSTRAP_SOURCE_ONLY=1 "$BOOTSTRAP" --help 2>&1) || rc=$?
-    [[ "$rc" -eq 0 ]] && echo "$out" | grep -q "Usage:"
+    [[ "$rc" -eq 0 ]] && grep -q "Usage:" <<<"$out"
 }
 
 # ============================================================================
