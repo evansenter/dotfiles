@@ -37,6 +37,8 @@ summarize "https://example.com" --json
 
 **Recommended model:** `cli/claude/sonnet`. It runs through the `claude` CLI, so it follows the `sonnet` alias to the current version and needs no API key. Other providers need their own key: ANTHROPIC_API_KEY (with a full `anthropic/<model-id>`), GEMINI_API_KEY, OPENAI_API_KEY, or XAI_API_KEY.
 
+CLI models can't read a PDF or image from a URL. Download it first and pass the local path.
+
 **Set default model:** Add to `~/.summarize/config.json`:
 ```json
 {"model": "cli/claude/sonnet"}
