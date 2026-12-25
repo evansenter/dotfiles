@@ -488,31 +488,30 @@ esac
 jq -n --argjson age "$age" '[{name: "OTHER", updatedAt: "2020-01-01T00:00:00Z"},
     {name: "CLAUDE_CODE_OAUTH_TOKEN", updatedAt: (now - $age * 86400 - 60 | todate)}]' | jq -r "${@: -1}"
 STUB
-    printf '#!/bin/bash\necho "$@" >> "%s/bus.calls"\n' "$home" > "$stub/agent-event-bus-cli"
-    chmod +x "$stub/gh" "$stub/agent-event-bus-cli"
+    printf '#!/bin/bash\necho "$@" >> "%s/notify.calls"\n' "$home" > "$stub/terminal-notifier"
+    chmod +x "$stub/gh" "$stub/terminal-notifier"
     HOME="$home" bash "$SCRIPT_DIR/../home/.bin/check-review-tokens" >/dev/null 2>&1 || ok=1
-    grep -q 'publish .*soon (25d left), expired (expired), last (15d left)\. Run' "$home/bus.calls" || ok=1
-    grep -q '^notify ' "$home/bus.calls" || ok=1
-    grep -qE 'fresh|abandoned|none|broken' "$home/bus.calls" && ok=1
+    grep -q 'soon (25d left), expired (expired), last (15d left)' "$home/notify.calls" || ok=1
+    grep -qE 'fresh|abandoned|none|broken' "$home/notify.calls" && ok=1
 
     # Nothing due: stays silent
-    rm "$home/bus.calls"
+    rm "$home/notify.calls"
     sed -i.bak 's/fresh soon expired abandoned none broken last/fresh none/' "$stub/gh"
     HOME="$home" bash "$SCRIPT_DIR/../home/.bin/check-review-tokens" >/dev/null 2>&1 || ok=1
-    [[ ! -e "$home/bus.calls" ]] || ok=1
+    [[ ! -e "$home/notify.calls" ]] || ok=1
     rm -rf "$home"
     return $ok
 }
 
 test_check_services_alerts_once_per_outage() {
-    local home stub ok=0; home=$(mktemp -d); stub="$home/.local/bin"; mkdir -p "$stub"
+    local home stub tool ok=0; home=$(mktemp -d); stub="$home/.local/bin"; mkdir -p "$stub"
     # Jellyfin is down while the "broken" file exists; a 405 still counts as up
     cat > "$stub/curl" <<STUB
 #!/bin/bash
 if [[ "\$*" == *:8096/* && -e "$home/broken" ]]; then printf 000; exit 7; fi
 if [[ "\$*" == *:8081/* ]]; then printf 405; else printf 200; fi
 STUB
-    printf '#!/bin/bash\necho "$1 $3" >> "%s/calls"\n' "$home" > "$stub/agent-event-bus-cli"
+    printf '#!/bin/bash\necho "$2" >> "%s/calls"\n' "$home" > "$stub/terminal-notifier"
     printf '#!/bin/bash\nexit 1\n' > "$stub/pgrep" # Obsidian closed
     chmod +x "$stub"/*
     run() { HOME="$home" CHECK_SERVICES_RETRY_DELAY=0 bash "$SCRIPT_DIR/../home/.bin/check-services" "$@"; }
@@ -520,13 +519,18 @@ STUB
     run --alert >/dev/null || ok=1
     [[ ! -e "$home/calls" ]] || ok=1                               # healthy: silent
     touch "$home/broken"
+    # An alert that couldn't be sent is retried, not forgotten
+    mv "$stub/terminal-notifier" "$home/notifier"
+    for tool in terminal-notifier osascript notify-send; do cp "$stub/pgrep" "$stub/$tool"; done
+    run --alert >/dev/null 2>&1 || ok=1
+    mv "$home/notifier" "$stub/terminal-notifier"
     for _ in 1 2 3; do run --alert >/dev/null || ok=1; done
-    [[ "$(cat "$home/calls")" == $'publish service_down\nnotify jellyfin is down' ]] || ok=1
+    [[ "$(cat "$home/calls")" == "jellyfin is down" ]] || ok=1
     grep -q '^DOWN  jellyfin' <<<"$(run)" || ok=1
     run >/dev/null && ok=1                                         # exits 1 when down
     rm "$home/broken" "$home/calls"
     for _ in 1 2; do run --alert >/dev/null || ok=1; done
-    [[ "$(cat "$home/calls")" == $'publish service_recovered\nnotify jellyfin is back' ]] || ok=1
+    [[ "$(cat "$home/calls")" == "jellyfin is back" ]] || ok=1
     run | grep '^off   obsidian-mcp' >/dev/null || ok=1
     unset -f run
     rm -rf "$home"
@@ -570,20 +574,17 @@ STUB
 
 test_setup_server_installs_then_leaves_alone() {
     local home ok=0; home=$(mktemp -d); _stub_setup_server "$home"
-    HOME="$home" bash "$SCRIPT_DIR/../home/.bin/setup-server" >/dev/null 2>&1 <<<$'y\ny' || ok=1
-    [[ "$(cat "$home/calls")" == "clone projects/agent-event-bus
-clone projects/agent-session-analytics
-make agent-event-bus
+    HOME="$home" bash "$SCRIPT_DIR/../home/.bin/setup-server" >/dev/null 2>&1 <<<y || ok=1
+    [[ "$(cat "$home/calls")" == "clone projects/agent-session-analytics
 make agent-session-analytics
 push http://localhost:8081/mcp
-serve /agent-event-bus http://localhost:8080
 serve /agent-session-analytics http://localhost:8081
 serve /obsidian-mcp http://127.0.0.1:3010" ]] || ok=1
 
     # Second run, with data in place: no questions, no changes
     rm "$home/calls"
-    mkdir -p "$home"/.claude/contrib/agent-{event-bus,session-analytics}
-    touch "$home"/.claude/contrib/agent-{event-bus,session-analytics}/data.db
+    mkdir -p "$home"/.claude/contrib/agent-session-analytics
+    touch "$home"/.claude/contrib/agent-session-analytics/data.db
     HOME="$home" bash "$SCRIPT_DIR/../home/.bin/setup-server" >/dev/null 2>&1 </dev/null || ok=1
     [[ ! -e "$home/calls" ]] || ok=1
     rm -rf "$home"
@@ -595,7 +596,7 @@ test_setup_server_stops_before_changing_anything() {
     # No existing data and nobody saying yes to an empty database
     HOME="$home" bash "$SCRIPT_DIR/../home/.bin/setup-server" >/dev/null 2>&1 </dev/null && ok=1
     # Not the gateway
-    HOME="$home" FAKE_HOST=laptop bash "$SCRIPT_DIR/../home/.bin/setup-server" >/dev/null 2>&1 <<<$'y\ny' && ok=1
+    HOME="$home" FAKE_HOST=laptop bash "$SCRIPT_DIR/../home/.bin/setup-server" >/dev/null 2>&1 <<<y && ok=1
     [[ ! -e "$home/calls" ]] || ok=1
     rm -rf "$home"
     return $ok

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Show a desktop notification: notify TITLE MESSAGE
+#
+# Fails if none could be sent. Notifiers can hang, so each gets 10 seconds.
+
+set -euo pipefail
+
+export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin"
+
+(( $# == 2 )) || { echo "Usage: notify TITLE MESSAGE" >&2; exit 2; }
+
+# macOS has no `timeout`; the alarm survives the exec
+limited() { command -v "$1" >/dev/null && perl -e 'alarm 10; exec @ARGV' "$@" >/dev/null 2>&1; }
+
+# As Terminal, which already has permission to send notifications
+limited terminal-notifier -title "$1" -message "$2" -sender com.apple.Terminal ||
+    limited osascript -e 'on run argv' \
+        -e 'display notification (item 2 of argv) with title (item 1 of argv)' \
+        -e 'end run' "$1" "$2" ||
+    limited notify-send "$1" "$2"

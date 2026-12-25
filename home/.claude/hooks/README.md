@@ -4,106 +4,25 @@ Shell scripts that run at specific points in the Claude Code lifecycle. Configur
 
 ## Hook Lifecycle
 
-```
-Session Start
-    │
-    ├── SessionStart hook (session-start.sh)
-    │   - Registers with event bus
-    │   - Renames zellij tab to directory name
-    │   - Fetches recent events
-    │
-    ▼
-┌─────────────────────────────────────┐
-│  User sends prompt                  │
-│      │                              │
-│      ├── UserPromptSubmit hooks     │
-│      │   - prompt-events.sh         │
-│      │   - zj-status.sh working     │
-│      │                              │
-│      ▼                              │
-│  Claude processes...                │
-│      │                              │
-│      ├── PostToolUseFailure hook    │
-│      │   - post-tool-failure.sh     │
-│      │   (detects recurring errors) │
-│      │                              │
-│      ├── Notification hook          │
-│      │   - notification.sh          │
-│      │   (surfaces in zjstatus bar) │
-│      │                              │
-│      ├── Stop hooks (in parallel)   │
-│      │   - zj-status.sh waiting     │
-│      │   - drain-directed-events.sh │
-│      │     (the only one that       │
-│      │      blocks)                 │
-│      │   - iterm-cc-status.sh       │
-│      │     (also on 9 other events) │
-│      │                              │
-│      ▼                              │
-│  (repeat)                           │
-└─────────────────────────────────────┘
-    │
-    ├── PreCompact hook (pre-compact.sh)
-    │   - Runs before context summarization
-    │   - Checkpoints WIP state to event bus
-    │
-    ▼
-Session End
-    │
-    └── SessionEnd hook (session-end.sh)
-        - Unregisters from event bus
-```
+| Event | Hooks |
+|-------|-------|
+| `SessionStart` | `session-start.sh` names the zellij tab |
+| `UserPromptSubmit` | `zj-status.sh working` |
+| `Notification` | `notification.sh` shows it in the zjstatus bar |
+| `Stop` | `zj-status.sh waiting` |
+
+`iterm-cc-status.sh` also runs on these and six other events (listed below). None of the hooks can block Claude.
 
 ## Hook Details
 
 ### session-start.sh
 **Trigger:** `SessionStart`
 
-**Purpose:** Initialize session context and cross-session coordination.
+**Purpose:** Rename the zellij tab to the directory name (with worktree format: `repo (branch)`).
 
-**Actions:**
-1. Rename zellij tab to directory name (with worktree format: `repo (branch)`)
-2. Register with event bus using `agent-event-bus-cli`
-3. Fetch recent events (last 20, newest first) using the server-side noise
-   policy (`--min-level info`, agent-event-bus#129)
-4. If resuming after compaction, restore WIP checkpoint
+**Input:** Consumes stdin (required) but doesn't use it.
 
-**Input JSON fields:** `session_id`, `transcript_path`, `cwd`, `permission_mode`, `source`
-
-**Output:** Registration confirmation and recent events in `<recent-events>` tags
-
----
-
-### session-end.sh
-**Trigger:** `SessionEnd`
-
-**Purpose:** Clean up session resources.
-
-**Actions:**
-1. Unregister from event bus
-
-**Input JSON fields:** `session_id`, `transcript_path`, `cwd`, `permission_mode`, `reason`
-
-**Output:** Unregistration confirmation
-
-**Gotcha:** `SessionEnd` hooks are cancelled after 1.5 seconds by default ("Hook cancelled" on exit), and unregistering can take longer. `settings.json` gives this hook `"timeout": 5`, which is also the longest an unreachable event bus can hold up closing Claude Code.
-
----
-
-### prompt-events.sh
-**Trigger:** `UserPromptSubmit`
-
-**Purpose:** Show new events since last prompt (incremental polling).
-
-**Actions:**
-1. Fetch new events using `--resume` flag (server tracks cursor per session)
-2. Output events if any new ones exist
-
-**Input JSON fields:** `session_id`, `transcript_path`, `cwd`
-
-**Output:** New events in `<recent-events>` tags (only if new events exist)
-
-**Shared lib:** Uses `lib/eventbus.sh` for `~/.extra`/`AGENT_EVENT_BUS_URL` handling, the canonical `EB_EXCLUDE` denylist, and the `eb_fetch_events` wrapper — the same code path as `drain-directed-events.sh`, so the two hooks cannot diverge. See [Event-drain architecture](#event-drain-architecture).
+**Output:** None (zellij side effect only)
 
 ---
 
@@ -133,23 +52,6 @@ Session End
 
 ---
 
-### pre-compact.sh
-**Trigger:** `PreCompact`
-
-**Purpose:** Preserve work-in-progress state before context summarization.
-
-**Actions:**
-1. Gather current state (branch, PR number, modified files)
-2. Build work ID from branch name (e.g., `issue-123` → `work: issue-123`)
-3. Publish `wip_checkpoint` event to event bus
-4. Event is sent to `session:<id>` channel for later retrieval
-
-**Input JSON fields:** `session_id`, `transcript_path`, `cwd`, `trigger`
-
-**Output:** Confirmation message
-
----
-
 ### notification.sh
 **Trigger:** `Notification`
 
@@ -169,101 +71,13 @@ The notify slot is shared with `zj-status.sh` (working/waiting); notifications i
 
 **Exit code:** Always 0 (graceful degradation without zellij/jq, and on malformed input).
 
----
-
-### drain-directed-events.sh
-**Trigger:** `Stop`
-
-**Purpose:** Surface **directed** event-bus events (DMs to `session:<id>`, or `help_needed` on the session's `repo:<name>` channel) that arrived while the session was working, so the agent acts on them at end-of-turn instead of waiting until the next human prompt. `prompt-events.sh` (UserPromptSubmit) only fires when the human types; a directed event sent to an idle/just-finished session would otherwise sit unseen.
-
-**Actions:**
-1. Exit 0 if `stop_hook_active` is true (loop guard).
-2. Exit 0 (silent) if jq, `agent-event-bus-cli`, or `session_id` is missing — never block on degradation.
-3. Derive `repo` from `cwd` (git common-dir / toplevel, falling back to `cwd` basename) for `repo:<name>` classification.
-4. **Peek** new events (non-consuming, JSON) and classify DIRECTED = `channel == session:<id>` OR (`event_type == help_needed` AND `channel == repo:<name>`).
-5. If no directed events: exit 0 without consuming — leave everything for the next `prompt-events.sh` pull.
-6. If ≥1 directed: render **all** peeked events from the JSON already held (no second peek), emit `{"decision": "block", "reason": "...<recent-events>..."}`, then do a consuming read **bounded to exactly the peeked count** — an unbounded consume would also swallow events that arrived between peek and consume without ever surfacing them; bounding leaves late arrivals behind the cursor for the next Stop / `prompt-events.sh` pull.
-
-**Input JSON fields:** `session_id`, `transcript_path`, `stop_hook_active`, `cwd`
-
-**Output:** `{"decision": "block", "reason": "..."}` (with surfaced events in `<recent-events>` tags) when directed events wait. Silent otherwise.
-
-**Exit code:** Always 0. Blocking is signaled via the JSON `decision` field.
-
-**Keep this the only Stop hook that can block.** Claude Code runs an event's hooks in parallel, and this one consumes the events it surfaces, so if another hook's block won, those events would be lost.
-
-See [Event-drain architecture](#event-drain-architecture) for the shared-lib design and cursor/peek semantics.
-
----
-
-### post-tool-failure.sh
-**Trigger:** `PostToolUseFailure`
-
-**Purpose:** Detect recurring tool error patterns via event bus and inject context back to Claude.
-
-**Actions:**
-1. Skip benign errors (interrupts, expected exploration failures)
-2. Build pattern signature from tool name + error prefix (80 chars)
-3. Publish `error_pattern` event to event bus on `repo:<name>` channel
-4. Query event bus for recent events with exactly the same signature
-5. If ≥3 matches: output JSON with `additionalContext` for Claude
-
-**Input JSON fields:** `session_id`, `cwd`, `tool_name`, `tool_input`, `error`, `is_interrupt`
-
-**Output:** JSON with `hookSpecificOutput.additionalContext` when recurring pattern detected. Silent otherwise.
-
-**Exit code:** Always 0. Uses `additionalContext` for feedback, not exit codes.
-
-## Event-drain architecture
-
-Two hooks read the agent-event-bus and surface events to the agent:
-
-- **`prompt-events.sh`** (`UserPromptSubmit`) — fires when the human types. Consumes new events and injects them as `<recent-events>`.
-- **`drain-directed-events.sh`** (`Stop`) — fires at end-of-turn. Peeks for *directed* events and blocks once to surface them if any are waiting, closing the gap where a session goes idle without seeing a DM / help request.
-
-**Noise policy is deliberately split.** `session-start.sh` filters server-side
-with `--min-level info` (non-consuming read, so a coarser filter only costs
-noise), while both drain-path hooks keep the client-side `EB_EXCLUDE` denylist:
-the drain *consumes* exactly the window it peeked, and a server-side filter
-would advance the cursor past events the client never saw. See the rationale
-comment in `lib/eventbus.sh` before "unifying" the drain onto
-`--min-level` (agent-event-bus#134 tracks the cursor-ack primitive that would
-make that safe).
-
-### Shared library (`lib/eventbus.sh`)
-
-Every hook that uses the event bus runs `source "${0%/*}/lib/eventbus.sh"` instead of repeating the setup. (`${0%/*}` rather than `dirname`, so it works before any dependency check.) It provides:
-
-- `~/.extra` sourcing.
-- `eb` — `agent-event-bus-cli`, pointed at `AGENT_EVENT_BUS_URL` when that's set. Use it instead of calling the CLI directly.
-- `eb_have_deps` — graceful-degradation guard (`agent-event-bus-cli` AND `jq`).
-- `eb_repo_name DIR` — the `<name>` in `repo:<name>`; a worktree gives its main repo's name.
-- `EB_EXCLUDE` — one canonical denylist of noisy event types.
-- `eb_fetch_events SESSION_ID PEEK FORMAT ORDER` — the incremental read, always `--resume`. `peek`→`--peek` (non-consuming); `json`→`--json`.
-
-Bootstrap symlinks the whole `hooks/` dir, so `lib/` rides along automatically.
-
-### Event-bus JSON schema (verified live)
-
-`events --json` returns a **top-level object**: `{"events":[{id, event_type, payload, channel, session_id}, …], "next_cursor": …}`. The human-readable field is `payload` (not `message`); classification keys on `channel`.
-
-### Peek / cursor semantics
-
-The bus keeps **one high-water cursor per `session_id`**, shared by both hooks.
-
-- **Peek** is non-consuming: it looks without advancing the cursor.
-- The drain only **consumes** (advances the cursor) when it actually surfaces events — i.e. only when it blocks.
-- When it blocks, it surfaces **all** peeked events (directed *and* ambient), because the single shared cursor can't selectively skip the ambient ones. Surfacing ambient alongside directed is lossless and correct.
-- When there are **no directed** events, it neither surfaces nor consumes — everything is left in place for the next `prompt-events.sh` pull on `UserPromptSubmit`. (No directed → no consume → ambient flows normally.)
-
 ## Writing Hooks
 
 ### Requirements
 - Must be executable (`chmod +x`)
 - Must consume stdin (even if not used) to avoid broken pipe errors
 - Should use `set -euo pipefail` for safety
-- Should gracefully degrade if dependencies missing (jq, agent-event-bus-cli, zellij)
-- Source `lib/eventbus.sh` if the hook uses the event bus; it loads `~/.extra` and handles `AGENT_EVENT_BUS_URL`
+- Should gracefully degrade if dependencies missing (jq, zellij)
 
 ### Input Format
 All hooks receive JSON on stdin with at least:
@@ -279,13 +93,15 @@ Additional fields vary by hook type.
 
 ### Output
 - Text output is shown to Claude as context
-- Use XML tags for structured data (e.g., `<recent-events>`)
+- Use XML tags for structured data (e.g., `<build-status>`)
 - Exit 0 for success (non-zero doesn't block Claude, but may show error)
 
 ### Testing
 Run `make test-hooks` to test all hooks. Add tests for new hooks in `tests/test-hooks.sh`.
 
 ### Gotchas
+
+**`SessionEnd` hooks get 1.5 seconds by default**, then are cancelled ("Hook cancelled" on exit). Set `"timeout"` on the hook in `settings.json` if it needs longer.
 
 **jq multiline regex: prefer explicit alternation over `^`+`m` flag.** In jq 1.8.1, `scan("^pattern"; "m")` can silently fail to match at line starts, especially when `^` is near a character class. Use `match("(?:^|\\n)pattern"; "g")` instead — explicit newline alternation behaves reliably.
 

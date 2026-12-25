@@ -5,8 +5,8 @@
 # check fails without saying why. GitHub never reveals a secret, but it does say
 # when it was last set, which is close enough to the day the token was made.
 #
-# Run weekly by com.evansenter.check-review-tokens. Warns on the event bus and
-# with a desktop notification from 30 days before expiry until a week after,
+# Run weekly by com.evansenter.check-review-tokens. Warns with a
+# desktop notification from 30 days before expiry until a week after,
 # then goes quiet: by then the repo is either renewed or deliberately left.
 
 set -euo pipefail
@@ -43,9 +43,6 @@ fi
 
 due="${due%, }"
 echo "$(date '+%F %T') due: $due"
-agent-event-bus-cli publish --type review_token_expiring --signal-level actionable \
-    --title "Claude review tokens need renewing" \
-    --payload "$due. Run 'claude setup-token', then 'gh secret set $secret -R <owner>/<repo>' for each. The user must do this in their own terminal: never ask for the token in chat." \
-    >/dev/null || echo "Could not publish to the event bus" >&2
-agent-event-bus-cli notify --title "Claude review tokens" --message "Renew soon: $due" \
-    >/dev/null || echo "Could not send a notification" >&2
+echo "Run 'claude setup-token', then 'gh secret set $secret -R <owner>/<repo>' for each."
+"$(dirname "${BASH_SOURCE[0]}")/notify" "Claude review tokens" "Renew soon with 'claude setup-token': $due" ||
+    echo "Could not send a notification" >&2

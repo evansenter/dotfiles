@@ -28,7 +28,7 @@ cross_session = ($ARGUMENTS == "cross")
 
 Skip this step if `cross_session` is true.
 
-Use the ID from session start ("Registered on event bus as: <session_id>"). Don't look it up by working directory: several sessions can share one.
+Run `echo "$CLAUDE_CODE_SESSION_ID"`. Don't look it up by working directory: several sessions can share one.
 
 ### 3. Get Messages
 

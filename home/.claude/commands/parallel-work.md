@@ -118,8 +118,6 @@ else
 fi
 ```
 
-Broadcast `parallel_work_started` to `repo:<name>` (include issue number if present).
-
 Output summary with location, branch, and tips.
 
 ---

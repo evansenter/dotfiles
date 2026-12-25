@@ -6,6 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) for all sessions.
 
 - Use git and gh freely. Never merge or close PRs without explicit user approval.
 - All repos have branch protection—create PRs, never push to main directly.
+- When the user says "ask/tell `<repo>` XYZ", message that repo's session with SendMessage (find it with ListAgents).
 - Prefer MCP tools for structured data; use gh CLI for `--watch` flags, runs, and arbitrary API calls.
 
 ### Proactive Improvements
@@ -74,30 +75,11 @@ A loop is repeating cycles of work until a stop condition is met. Pick the light
 
 - **Turn-based** (default): user steers each iteration. For exploratory or judgment-heavy work.
 - **Goal-based** (`/goal`): work with a checkable done-condition. Use deterministic criteria (tests pass, CI green, zero Critical findings) — the evaluator blocks premature "good enough" stops. Set a turn cap.
-- **Time-based** (`/loop <interval>`): polling external systems only. Prefer event-driven signals (event bus, background task notifications, `--watch` flags) over time-driven polling; when you must poll, use the longest interval that works.
+- **Time-based** (`/loop <interval>`): polling external systems only. Prefer event-driven signals (background task notifications, `--watch` flags) over time-driven polling; when you must poll, use the longest interval that works.
 - **Scheduled** (`/schedule` Routines): recurring maintenance on a calendar — e.g., weekly `audit-*` agent sweeps (`/schedule-audits`), dependency freshness checks.
 - **Dynamic workflows** (ask for a workflow): fan out many agents for wide sweeps — audits, migrations, multi-lens reviews. Monitor with `/workflows`. Keep spawn counts to what the sweep needs (see Model Policy → Delegation).
 
 After a loop runs, note where it stalled or over-reached, then tighten the stop condition or interval. Never busy-wait with foreground `sleep` — background the watcher or use `/loop`.
-
-## Event Bus
-
-Cross-session coordination. Sessions auto-register on startup.
-
-**Broadcast model:** All sessions see all events. Channels are priority metadata:
-- `session:<id>` (high), `repo:<name>` (medium), `machine:<host>`/`all` (low)
-
-**Behaviors:**
-- Publish only what another session needs and would not find in the repo or on GitHub, such as a gotcha or a blocker
-- When creating cross-repo issues, broadcast to `repo:<target>`
-- When user says "ask/tell `<repo>` XYZ", send `help_needed` to `repo:<repo>`
-
-**Handling events** (from `<recent-events>` tags):
-
-On each turn, scan incoming events *before* responding. Briefly acknowledge the ones that affect the current work or need the user's attention at the start of your response, and leave out the rest.
-
-- **Act on immediately**: DMs (`session:<your-id>`), `help_needed` to your repo, CI failures you caused, blockers
-- **Mention to user**: `help_response`, `gotcha_discovered`, `pattern_found`, `test_flaky`, `improvement_suggested`
 
 ## Browser (iTerm2)
 

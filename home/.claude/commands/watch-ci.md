@@ -40,8 +40,8 @@ If PR_NUMBER is omitted, uses the current branch's PR.
 
 5. When CI completes:
    - Notify:
-     ```
-     mcp__agent-event-bus__notify(title="CI", message="CI passed/failed on PR #<PR_NUMBER>")
+     ```bash
+     ~/.bin/notify "CI" "CI passed/failed on PR #<PR_NUMBER>"
      ```
    - **Always** spawn `/pr-review remote` — CI status and code review are independent concerns. Do not gate review on CI pass.
    - If CI **failed**: Also investigate the failure and fix. Review and CI fixes can happen in parallel or any order.

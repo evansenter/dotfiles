@@ -7,7 +7,7 @@ description: Workflow-aware task execution with checkpoints
 
 Execute tasks with checkpoints: [guided development] → develop → `/pr-review local` → `/pr-create` → `/watch-ci` → `/pr-review remote` → merge → reflect.
 
-**Without local infrastructure** (cloud or remote sessions with no event bus, `mcp__github__*` tools or zellij): use `gh` / `gh api` for GitHub reads and writes, skip tab renames, and keep `[work:*]` tasks as the only progress record. Every checkpoint still applies.
+**Without local infrastructure** (cloud or remote sessions with no `mcp__github__*` tools or zellij): use `gh` / `gh api` for GitHub reads and writes, skip tab renames, and keep `[work:*]` tasks as the only progress record. Every checkpoint still applies.
 
 Guided development (optional) explores the code, resolves open questions with the user, and settles the design before implementation.
 
@@ -34,14 +34,12 @@ Ad-hoc work transitions to `pr-<N>` after PR creation.
 
 ## Attach Mode (`--attach`)
 
-Join existing PR on current branch, restoring WIP context if available.
+Join existing PR on current branch.
 
-1. **Check for WIP checkpoint**: Look for `<wip-checkpoint-restored>` tags from session start
-2. Get PR info: `gh pr view --json number,title,state`
+1. Get PR info: `gh pr view --json number,title,state`
    - If no PR: "No PR found. Use `/work <issue-number>` to start new work, or `/pr-create` first."
-3. Determine identifier from PR body (`Fixes #N` → `issue-N`, otherwise `pr-N`)
-4. Fetch recent `wip_progress` events for this session: `mcp__agent-event-bus__get_events(channel: "session:<session-id>", limit: 5)`
-5. Determine position (from WIP events, or fall back to PR/CI state):
+2. Determine identifier from PR body (`Fixes #N` → `issue-N`, otherwise `pr-N`)
+3. Determine position from the task list and PR/CI state:
 
 | State | Already Completed |
 |-------|-------------------|
@@ -53,7 +51,7 @@ Join existing PR on current branch, restoring WIP context if available.
 Note: Code checks (lint, test, etc.) and claude-review are separate CI jobs.
 claude-review posts a native GitHub review (approve/request-changes) — check review status with `gh pr view --json reviews`.
 
-6. Create remaining tasks only. Display resume plan showing what's done and what remains.
+4. Create remaining tasks only. Display resume plan showing what's done and what remains.
 
 ---
 
@@ -67,9 +65,8 @@ If incomplete `[work:*]` tasks exist (check TaskList), block new work.
 
 ### 2. Parse Input
 
-- Number → check if it's a GitHub issue first (`gh issue view <N>`). If not found, try event bus (`mcp__agent-event-bus__get_events(cursor: "<N>", limit: 1)`). If event found, use its payload as context for ad-hoc work.
+- Number → GitHub issue (`gh issue view <N>`)
 - GitHub URL → extract issue number
-- `event:<ID>` → fetch event bus event by ID, use payload as work context
 - Other → `adhoc`
 
 ### 3. Check for Parallel Context
@@ -92,7 +89,7 @@ Find the issue's **Done when** section (in the body, or a triage comment the use
 
 - **Present**: check that each command exists (make target, test filter, script path), or is marked NEW and created by this work.
 - **Missing**: propose one from the code and tests (narrowest command that proves the change, plus `make check`) and confirm it in the scope question. On confirmation, add it to the issue body.
-- **Ad-hoc or `event:` input** (no issue): propose one the same way and confirm it in the scope; it goes in the PR body instead.
+- **Ad-hoc input** (no issue): propose one the same way and confirm it in the scope; it goes in the PR body instead.
 - **Can't be written yet** (open design question): guided development (step 7) is then required, not optional, and must end with a confirmed done-when before step 8 creates tasks. If it still can't be written (an external blocker), stop rather than starting work: label the issue `blocked`, or for ad-hoc input tell the user what blocks it.
 
 ### 5. Derive Initial Tasks
@@ -152,7 +149,7 @@ Not optional when step 4b found no writable done-when: explore and settle one be
 
 **Design.** When there's a real architectural choice, present 2-3 approaches (for example: smallest change with maximum reuse, cleaner structure, pragmatic middle) with their trade-offs and your recommendation, and ask which to take. When there isn't, state the approach in a few sentences and move on.
 
-**Context check.** If more than 70% of the context window is used, suggest compacting before implementation: the pre-compact hook checkpoints WIP state, but a clean boundary is better than a mid-edit compaction.
+**Context check.** If more than 70% of the context window is used, suggest compacting before implementation: a clean boundary is better than a mid-edit compaction.
 
 **Derive tasks.** Turn the chosen approach into the final implementation tasks; they replace the initial tasks from step 5.
 
@@ -183,16 +180,6 @@ zellij action rename-tab "${ID}: <short title>" 2>/dev/null || true
 ```
 
 Mark first task `in_progress`.
-
----
-
-## WIP State Checkpointing
-
-WIP state is **automatically checkpointed** by the `pre-compact.sh` hook before context compaction.
-
-**Auto-captured:** `[work:ID] | branch | pr: #N | files | time`
-
-**On session resume:** Check `<wip-checkpoint-restored>` tags in session start. Combined with the persisted task list, this provides enough context to continue work.
 
 ---
 
