@@ -42,8 +42,8 @@ if command -v jq >/dev/null 2>&1; then
 fi
 
 # Source shared collection library (denylist + fetch path shared w/ prompt-events.sh).
-# shellcheck source=lib/eventbus-collect.sh
-source "$(dirname "$0")/lib/eventbus-collect.sh"
+# shellcheck source=lib/eventbus.sh
+source "${0%/*}/lib/eventbus.sh"
 
 # Graceful degradation: need cli + jq.
 eb_have_deps || exit 0
@@ -54,18 +54,7 @@ SESSION_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
 # Determine this session's repo (for repo:<name> help_needed classification),
 # from cwd/git like session-start.sh does. Best-effort; empty REPO is fine.
 CWD=$(echo "$INPUT" | jq -r '.cwd // ""')
-[[ -z "$CWD" ]] && CWD="$PWD"
-REPO=""
-if command -v git >/dev/null 2>&1 && git -C "$CWD" rev-parse --git-dir >/dev/null 2>&1; then
-    COMMON_DIR=$(git -C "$CWD" rev-parse --git-common-dir 2>/dev/null)
-    if [[ "$COMMON_DIR" == /* ]]; then
-        REPO=$(basename "$(dirname "$COMMON_DIR")")
-    else
-        REPO=$(basename "$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null || basename "$CWD")
-    fi
-else
-    REPO=$(basename "$CWD" 2>/dev/null || echo "")
-fi
+REPO=$(eb_repo_name "${CWD:-$PWD}")
 
 # PEEK new events (non-consuming), JSON for classification, ascending order.
 # JSON shape (verified live): {"events":[{id,event_type,payload,channel,session_id},...]}.

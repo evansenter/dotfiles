@@ -6,15 +6,8 @@
 
 set -euo pipefail
 
-# Source user's environment for AGENT_EVENT_BUS_URL
-if [[ -f ~/.extra ]]; then
-    # ~/.extra is user-edited and untracked; a stray unset var or non-zero
-    # line must not abort the hook under set -euo pipefail.
-    set +eu
-    # shellcheck source=/dev/null
-    source ~/.extra
-    set -eu
-fi
+# shellcheck source=lib/eventbus.sh
+source "${0%/*}/lib/eventbus.sh"
 
 # Read and parse session info
 INPUT=$(cat)
@@ -30,10 +23,6 @@ if ! command -v agent-event-bus-cli &>/dev/null; then
     exit 0
 fi
 
-# Build URL args if AGENT_EVENT_BUS_URL is set (e.g., remote Tailscale endpoint)
-URL_ARGS=()
-[[ -n "${AGENT_EVENT_BUS_URL:-}" ]] && URL_ARGS=(--url "$AGENT_EVENT_BUS_URL")
-
 # Get client_id from the session info (same as what was passed to register)
 CLIENT_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
 
@@ -43,7 +32,7 @@ if [[ -z "$CLIENT_ID" ]]; then
 fi
 
 # Unregister by client_id - server looks up session by (machine, client_id)
-OUTPUT=$(agent-event-bus-cli ${URL_ARGS[@]+"${URL_ARGS[@]}"} unregister --client-id "$CLIENT_ID" 2>/dev/null) || true
+OUTPUT=$(eb unregister --client-id "$CLIENT_ID" 2>/dev/null) || true
 
 if echo "$OUTPUT" | jq -e '.success == true' >/dev/null 2>&1; then
     SESSION_ID=$(echo "$OUTPUT" | jq -r '.session_id // "unknown"')
