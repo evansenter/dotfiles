@@ -6,15 +6,8 @@
 
 set -euo pipefail
 
-# Source user's environment for AGENT_EVENT_BUS_URL
-if [[ -f ~/.extra ]]; then
-    # ~/.extra is user-edited and untracked; a stray unset var or non-zero
-    # line must not abort the hook under set -euo pipefail.
-    set +eu
-    # shellcheck source=/dev/null
-    source ~/.extra
-    set -eu
-fi
+# shellcheck source=lib/eventbus.sh
+source "${0%/*}/lib/eventbus.sh"
 
 # Read and parse session info
 INPUT=$(cat)
@@ -43,21 +36,10 @@ CWD=$(echo "$INPUT" | jq -r '.cwd // ""')
 CLIENT_ID=$(echo "$INPUT" | jq -r '.session_id // ""')
 SOURCE=$(echo "$INPUT" | jq -r '.source // "startup"')
 
-# Derive session name (graceful fallback if git unavailable)
-if command -v git &>/dev/null && git -C "$CWD" rev-parse --git-dir &>/dev/null; then
-    # git-common-dir returns absolute path in worktrees, relative in regular repos
-    COMMON_DIR=$(git -C "$CWD" rev-parse --git-common-dir 2>/dev/null)
-    if [[ "$COMMON_DIR" == /* ]]; then
-        REPO_NAME=$(basename "$(dirname "$COMMON_DIR")")
-    else
-        REPO_NAME=$(basename "$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null || basename "$CWD")
-    fi
-    BRANCH=$(git -C "$CWD" branch --show-current 2>/dev/null || echo "")
-    [[ -n "$BRANCH" ]] && SESSION_NAME="${REPO_NAME}/${BRANCH}" || SESSION_NAME="$REPO_NAME"
-else
-    REPO_NAME=$(basename "$CWD")
-    SESSION_NAME="$REPO_NAME"
-fi
+# Derive session name
+REPO_NAME=$(eb_repo_name "$CWD")
+BRANCH=$(git -C "$CWD" branch --show-current 2>/dev/null) || BRANCH=""
+SESSION_NAME="${REPO_NAME}${BRANCH:+/$BRANCH}"
 
 # Check for agent-event-bus-cli
 if ! command -v agent-event-bus-cli &>/dev/null; then
@@ -65,15 +47,11 @@ if ! command -v agent-event-bus-cli &>/dev/null; then
     exit 0
 fi
 
-# Build URL args if AGENT_EVENT_BUS_URL is set (e.g., remote Tailscale endpoint)
-URL_ARGS=()
-[[ -n "${AGENT_EVENT_BUS_URL:-}" ]] && URL_ARGS=(--url "$AGENT_EVENT_BUS_URL")
-
 # Register with event bus using CLI
 REGISTER_ARGS=(--name "$SESSION_NAME")
 [[ -n "$CLIENT_ID" ]] && REGISTER_ARGS+=(--client-id "$CLIENT_ID")
 
-OUTPUT=$(agent-event-bus-cli ${URL_ARGS[@]+"${URL_ARGS[@]}"} register "${REGISTER_ARGS[@]}" 2>/dev/null) || true
+OUTPUT=$(eb register "${REGISTER_ARGS[@]}" 2>/dev/null) || true
 SESSION_ID=$(echo "$OUTPUT" | jq -r '.session_id // ""' 2>/dev/null)
 
 if [[ -n "$SESSION_ID" ]]; then
@@ -92,7 +70,7 @@ fi
 # --min-level info drops lifecycle churn (session_registered, ci_watching,
 # task_started, ...) server-side - one canonical noise policy on the bus
 # (agent-event-bus#129) instead of a local denylist.
-EVENTS=$(agent-event-bus-cli ${URL_ARGS[@]+"${URL_ARGS[@]}"} events \
+EVENTS=$(eb events \
     --session-id "$SESSION_ID" \
     --order desc \
     --min-level info \
@@ -111,7 +89,7 @@ fi
 if [[ "$SOURCE" == "compact" ]]; then
     # Fetch the most recent wip_checkpoint event for this session
     # Note: CLI has --include/--exclude but for specific types, use grep post-fetch
-    WIP_EVENT=$(agent-event-bus-cli ${URL_ARGS[@]+"${URL_ARGS[@]}"} events \
+    WIP_EVENT=$(eb events \
         --session-id "$SESSION_ID" \
         --channel "session:${SESSION_ID}" \
         --limit 1 \

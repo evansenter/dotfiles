@@ -46,9 +46,8 @@ Session Start
     ├── PreCompact hook
     │
     ▼
-Session End / Agent Teams
+Session End
     │
-    ├── TeammateIdle hook
     └── SessionEnd hook
 ```
 
@@ -86,12 +85,6 @@ Hooks should work even when dependencies are missing:
 # Check for jq
 if ! command -v jq &>/dev/null; then
     exit 0  # Silent exit, don't break Claude
-fi
-
-# Check for agent-event-bus-cli
-if ! command -v agent-event-bus-cli &>/dev/null; then
-    cli_path="$HOME/.local/bin/agent-event-bus-cli"
-    [[ -x "$cli_path" ]] || exit 0
 fi
 
 # Check for zellij
@@ -188,26 +181,17 @@ fi
 
 ## Event Bus Integration
 
-For hooks that interact with the event bus:
+Source the shared library rather than repeating the setup. It loads `~/.extra`, and `eb` runs the CLI against `AGENT_EVENT_BUS_URL` when that's set:
 
 ```bash
-# Find CLI
-if command -v agent-event-bus-cli &>/dev/null; then
-    cli="agent-event-bus-cli"
-elif [[ -x "$HOME/.local/bin/agent-event-bus-cli" ]]; then
-    cli="$HOME/.local/bin/agent-event-bus-cli"
-else
-    exit 0
-fi
+# shellcheck source=lib/eventbus.sh
+source "${0%/*}/lib/eventbus.sh"
+INPUT=$(cat)
+eb_have_deps || exit 0
 
-# Register session
-"$cli" register --name "$session_name" --client-id "$session_id"
-
-# Publish events
-"$cli" publish --type "event_type" --payload "message" --session-id "$session_id"
-
-# Get events with resume (incremental)
-"$cli" events --resume --session-id "$session_id"
+repo=$(eb_repo_name "$cwd")
+eb publish --type "event_type" --payload "message" --session-id "$session_id" --channel "repo:$repo"
+eb events --resume --session-id "$session_id"   # incremental
 ```
 
 ## Testing
@@ -257,6 +241,4 @@ See existing hooks in `home/.claude/hooks/` for examples:
 - `pre-compact.sh` - WIP checkpointing
 - `notification.sh` - Notification → zjstatus bridge with icon mapping
 - `post-tool-failure.sh` - Recurring-error detection, feedback via `hookSpecificOutput.additionalContext`
-- `task-created.sh` / `task-completed.sh` - Task event broadcasting to event bus
-- `teammate-idle.sh` - Agent Teams idle broadcasting
 - `drain-directed-events.sh` - Stop hook that blocks via the JSON `decision` field

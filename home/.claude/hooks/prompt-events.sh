@@ -8,14 +8,14 @@
 # The server tracks cursor position per session, so each prompt only sees NEW events.
 #
 # Shares its denylist + fetch path with drain-directed-events.sh via the
-# eventbus-collect.sh lib so the two hooks cannot diverge. See hooks/README.md
+# lib/eventbus.sh lib so the two hooks cannot diverge. See hooks/README.md
 # "Event-drain architecture".
 
 set -euo pipefail
 
 # Source shared collection library (handles ~/.extra, URL args, denylist, fetch).
-# shellcheck source=lib/eventbus-collect.sh
-source "$(dirname "$0")/lib/eventbus-collect.sh"
+# shellcheck source=lib/eventbus.sh
+source "${0%/*}/lib/eventbus.sh"
 
 # Read session info (always consume stdin to avoid broken pipe)
 INPUT=$(cat)
