@@ -416,6 +416,17 @@ test_session_end_parses_response() {
     [[ "$output" == *"my-client-id"* ]]  # client_id echoed back as session_id
 }
 
+# Without its own timeout, a SessionEnd hook is cancelled after 1.5 seconds,
+# which unregistering can exceed.
+test_session_end_has_timeout() {
+    # Real jq: the mock ignores the file argument and waits on stdin
+    "$(_real_jq_path)/jq" -e '[.hooks.SessionEnd[].hooks[]
+            | select(.command | endswith("/session-end.sh"))
+            | .timeout // 0]
+           | length == 1 and .[0] > 1.5' \
+        "$HOOKS_DIR/../settings.json" >/dev/null
+}
+
 # ============================================================================
 # prompt-events.sh tests
 # ============================================================================
@@ -1495,6 +1506,7 @@ main() {
     run_test "graceful degradation (no session_id)" "test_session_end_graceful_no_session_id"
     run_test "integration: happy path" "test_session_end_happy_path"
     run_test "integration: parses response" "test_session_end_parses_response"
+    run_test "settings.json raises the default timeout" "test_session_end_has_timeout"
     echo ""
 
     echo "=== prompt-events.sh ==="

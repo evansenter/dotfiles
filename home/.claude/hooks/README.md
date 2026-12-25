@@ -86,6 +86,8 @@ Session End
 
 **Output:** Unregistration confirmation
 
+**Gotcha:** `SessionEnd` hooks are cancelled after 1.5 seconds by default ("Hook cancelled" on exit), and unregistering can take longer. `settings.json` gives this hook `"timeout": 5`, which is also the longest an unreachable event bus can hold up closing Claude Code.
+
 ---
 
 ### prompt-events.sh
