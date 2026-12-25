@@ -135,7 +135,7 @@ check "points at the gateway's event bus" grep -q '"AGENT_EVENT_BUS_URL": "https
 check "registers the gateway's Obsidian server" grep -q 'claude mcp add .*https://.*/obsidian-mcp' "$WORK/calls"
 check "registers the Antigravity servers" test "$(grep -c "agy mcp add" "$WORK/calls")" == 2
 check "installs the LaunchAgents" agents_installed "$H" com.evansenter.trim-logs com.user.cargo-sweep
-check "installs no packages without --pull" test -z "$(grep -E "^(brew|npm install)" "$WORK/calls")"
+check "installs no packages without --pull" test -z "$(grep -E "^(brew|sudo|npm install)" "$WORK/calls")"
 check "keeps gateway-only LaunchAgents off" test ! -e "$H/Library/LaunchAgents/com.evansenter.check-services.plist"
 
 echo "=== laptop: second run ==="
