@@ -38,11 +38,12 @@ for tool in brew npm npx gcloud launchctl crontab chsh sudo git gh cargo pip3 de
 done
 curl() {
     _log curl "$@"
-    [[ -z "${CURL_FAILS:-}" ]] || return 22
     while [[ $# -gt 0 ]]; do
         [[ "$1" == -o ]] && echo stub > "$2"
         shift
     done
+    # Like a dropped connection: a partial file, then an error
+    [[ -z "${CURL_FAILS:-}" ]] || return 22
 }
 # Remember what was registered, so a second run sees it
 _registry() {
@@ -160,6 +161,7 @@ fresh_home offline
 CURL_FAILS=1
 check "completes" installs "$H" laptop
 check "still reaches the later steps" agents_installed "$H" com.evansenter.trim-logs
+check "leaves no partial plugins" test -z "$(ls -A "$H/.config/zellij/plugins")"
 CURL_FAILS=""
 
 check "leaves the repo as it was" test "$repo_state" == "$(git -C "$REPO" status --porcelain)"
