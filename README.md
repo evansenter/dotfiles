@@ -121,6 +121,7 @@ On a bare macOS install, in order:
    The `-p` run also applies `home/.macos` (Dock, Finder, keyboard, trackpad, hot corners, etc. — see [macOS system defaults](#macos-system-defaults)) and restarts Dock/Finder. Re-running `./bootstrap.sh -f` later is safe and idempotent (and restores symlinks that atomic-writing tools like btop/zellij/CC replace) — but `-f` does **not** touch system defaults, so it won't restart your Dock.
 5. **Restart the terminal** (or `source ~/.zshrc`).
 6. **Manual post-install steps** (bootstrap can't automate these):
+   - **GitHub:** run `gh auth login`. Claude Code's GitHub MCP server gets its token from `gh` each time it connects.
    - **iTerm2:** import the Catppuccin color preset from `vendor/iterm-catppuccin/`.
      `preferences/iTerm.json` is a separate, hand-refreshed snapshot of the profile —
      nothing installs it, and it drifts until someone re-exports it.
@@ -140,7 +141,7 @@ Dual-agent setup sharing skills, instructions, and MCP servers without duplicati
 
 Also installs the GitHub MCP server and enables a curated set of official plugins (see `enabledPlugins` in `home/.claude/settings.json`). Several integrations read secrets from `~/.extra` (not tracked):
 ```bash
-export GITHUB_TOKEN="ghp_your_token_here"   # GitHub MCP / gh
+export GITHUB_TOKEN="ghp_your_token_here"   # agy's GitHub MCP; gh also uses it when set
 export OBSIDIAN_API_KEY="..."               # obsidian-mcp (gateway host only; wrapper exits without it)
 ```
 

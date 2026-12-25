@@ -1230,26 +1230,38 @@ install_claude_mcp_servers() {
 
 	# Install GitHub MCP server if not configured
 	# Official remote server (the old npx @modelcontextprotocol/server-github
-	# package is deprecated/archived). ${GITHUB_TOKEN} is single-quoted so it's
-	# stored literally — Claude Code expands env placeholders at request time.
-	# Replace that old package where it's still registered. Needs GITHUB_TOKEN,
-	# since the old entry may hold the only working token.
+	# package is deprecated/archived). headersHelper asks gh for the token on
+	# each connection, so it works in apps started outside a shell, where
+	# ~/.extra isn't sourced. The gh path is absolute for the same reason.
+	# `gh auth token` prefers GITHUB_TOKEN when that's set.
+	local gh_bin gh_has_token=false
+	gh_bin=$(type -P gh || true)
+	if [[ -n "$gh_bin" ]] && "$gh_bin" auth token >/dev/null 2>&1; then
+		gh_has_token=true
+	fi
+
+	# Replace that old package where it's still registered. Needs a token from
+	# gh, since the old entry may hold the only working one.
 	if grep -q '^github:.*server-github' <<<"$mcp_list"; then
-		if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+		if $gh_has_token; then
 			echo "Removing deprecated GitHub MCP server..."
 			claude mcp remove -s user github && mcp_list="$(echo "$mcp_list" | grep -v '^github:' || true)"
 		else
-			echo "  Warning: deprecated GitHub MCP server kept; set GITHUB_TOKEN in ~/.extra and re-run to replace it."
+			echo "  Warning: deprecated GitHub MCP server kept; install gh, run 'gh auth login' and re-run to replace it."
 		fi
 	fi
 	if ! grep -q '^github:' <<<"$mcp_list"; then
-		echo "Installing GitHub MCP server..."
-		# shellcheck disable=SC2016
-		claude mcp add --transport http -s user github https://api.githubcopilot.com/mcp/ --header 'Authorization: Bearer ${GITHUB_TOKEN}'
+		if [[ -z "$gh_bin" ]]; then
+			echo "  Warning: skipping GitHub MCP server (gh not installed)"
+		else
+			echo "Installing GitHub MCP server..."
+			local headers_helper="$gh_bin auth token | sed 's/.*/{\\\"Authorization\\\": \\\"Bearer &\\\"}/'"
+			local github_json="{\"type\": \"http\", \"url\": \"https://api.githubcopilot.com/mcp/\", \"headersHelper\": \"$headers_helper\"}"
+			claude mcp add-json -s user github "$github_json"
 
-		if [[ -z "${GITHUB_TOKEN:-}" ]]; then
-			echo "  Warning: GITHUB_TOKEN not set. Add to ~/.extra:"
-			echo "    export GITHUB_TOKEN=\"ghp_your_token_here\""
+			if ! $gh_has_token; then
+				echo "  Warning: gh has no token, so GitHub MCP can't connect yet. Run: gh auth login"
+			fi
 		fi
 	fi
 

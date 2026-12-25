@@ -136,13 +136,44 @@ test_github_mcp_replaces_deprecated() {
             echo "plugin:github:github: https://api.githubcopilot.com/mcp/ (HTTP) - ok"
         else echo "CALL $*"; fi
     }; '
+    _stub_gh "$home"
+    local path="PATH=\"$home/stub:\$PATH\"; "
     local with without
-    with=$(_with_bootstrap "$home" "$stubs GITHUB_TOKEN=x install_claude_mcp_servers")
-    without=$(_with_bootstrap "$home" "$stubs unset GITHUB_TOKEN; install_claude_mcp_servers")
+    with=$(_with_bootstrap "$home" "$path $stubs install_claude_mcp_servers")
+    without=$(_with_bootstrap "$home" "$path $stubs export GH_FAIL=1; install_claude_mcp_servers")
     rm -rf "$home"
     [[ "$with" == *"CALL mcp remove -s user github"* ]] && \
-    [[ "$with" == *"CALL mcp add"*"api.githubcopilot.com"* ]] && \
+    [[ "$with" == *"CALL mcp add-json"*"api.githubcopilot.com"* ]] && \
     [[ "$without" != *"CALL"* ]]
+}
+
+# Fake gh in $1/stub: prints a token, or fails when GH_FAIL is set
+_stub_gh() {
+    mkdir -p "$1/stub"
+    printf '#!/bin/bash\n[[ -z "${GH_FAIL:-}" ]] || exit 1\necho tok123\n' > "$1/stub/gh"
+    chmod +x "$1/stub/gh"
+}
+
+test_github_mcp_headers_helper_uses_gh() {
+    # Runs the registered headersHelper, since its quoting passes through
+    # bash, JSON and sh before it has to print valid JSON.
+    local home; home=$(mktemp -d)
+    [[ -n "$home" ]] || return 1
+    _stub_gh "$home"
+    local stubs='claude() {
+        if [[ "$1 $2" == "mcp list" ]]; then
+            echo "obsidian: http://localhost:3010/mcp (HTTP) - ok"
+        elif [[ "$1 $2" == "mcp add-json" ]]; then printf "%s" "$6" > "$HOME/github.json"; fi
+    }; '
+    local out ok=0 helper headers
+    out=$(_with_bootstrap "$home" "PATH=\"$home/stub:\$PATH\"; $stubs export GH_FAIL=1; install_claude_mcp_servers")
+    [[ "$out" == *"gh auth login"* ]] || ok=1
+    helper=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["headersHelper"])' "$home/github.json") || ok=1
+    # Absolute gh path: must work without the stub dir on PATH
+    headers=$(PATH=/usr/bin:/bin sh -c "$helper")
+    [[ "$headers" == '{"Authorization": "Bearer tok123"}' ]] || ok=1
+    rm -rf "$home"
+    return $ok
 }
 
 test_uninstall_agents_only_with_own_links() {
@@ -1192,6 +1223,7 @@ main() {
     run_test "existing ~/.claude dir is kept as a backup" "test_symlink_claude_dir_backs_up_real_dir"
     run_test "uninstall leaves another clone's LaunchAgents alone" "test_uninstall_agents_only_with_own_links"
     run_test "deprecated GitHub MCP server is replaced" "test_github_mcp_replaces_deprecated"
+    run_test "GitHub MCP server gets its token from gh" "test_github_mcp_headers_helper_uses_gh"
     run_test "legacy cleanup removes dangling iTerm profile link" "test_legacy_cleanup_removes_dangling_iterm_profile"
     run_test "legacy cleanup keeps live iTerm profile link" "test_legacy_cleanup_keeps_live_iterm_profile"
     run_test "legacy cleanup removes the sysload LaunchAgent" "test_legacy_cleanup_removes_sysload_agent"
