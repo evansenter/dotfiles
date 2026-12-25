@@ -32,10 +32,11 @@ test-hooks:
 	@echo "Running hook tests..."
 	@./tests/test-hooks.sh
 
-# Run bootstrap tests (functions run against a temp HOME)
+# Run bootstrap tests (single functions, then full installs, against a temp HOME)
 test-bootstrap:
 	@echo "Running bootstrap tests..."
 	@./tests/test-bootstrap.sh
+	@./tests/test-install.sh
 
 # Clean generated files
 clean:

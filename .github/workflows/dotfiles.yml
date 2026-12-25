@@ -53,6 +53,7 @@ jobs:
           test -x uninstall.sh
           test -x tests/test-hooks.sh
           test -x tests/test-bootstrap.sh
+          test -x tests/test-install.sh
 
       - name: Check for required files
         run: |
@@ -67,3 +68,16 @@ jobs:
       # binaries are needed.
       - name: Run bootstrap tests
         run: make test-bootstrap
+
+  # The dotfiles are mostly used on macOS, which has its own bash (3.2), find,
+  # sed and launchd paths that the Linux jobs don't cover.
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - name: Run syntax, hook and bootstrap tests
+        run: make test test-hooks test-bootstrap
