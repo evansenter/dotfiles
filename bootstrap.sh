@@ -1190,29 +1190,26 @@ install_yazi_flavor() {
 
 install_zellij_plugins() {
 	local plugins_dir="$HOME/.config/zellij/plugins"
-
 	mkdir -p "$plugins_dir"
 
-	# Install zellij-autolock if not present
-	if [[ ! -f "$plugins_dir/zellij-autolock.wasm" ]]; then
-		echo "Installing zellij-autolock plugin..."
-		curl -fsSL "https://github.com/fresh2dev/zellij-autolock/releases/latest/download/zellij-autolock.wasm" \
-			-o "$plugins_dir/zellij-autolock.wasm"
-	fi
-
-	# Install zellij-forgot if not present
-	if [[ ! -f "$plugins_dir/zellij-forgot.wasm" ]]; then
-		echo "Installing zellij-forgot plugin..."
-		curl -fsSL "https://github.com/karimould/zellij-forgot/releases/latest/download/zellij_forgot.wasm" \
-			-o "$plugins_dir/zellij-forgot.wasm"
-	fi
-
-	# Install zjstatus if not present
-	if [[ ! -f "$plugins_dir/zjstatus.wasm" ]]; then
-		echo "Installing zjstatus plugin..."
-		curl -fsSL "https://github.com/dj95/zjstatus/releases/latest/download/zjstatus.wasm" \
-			-o "$plugins_dir/zjstatus.wasm"
-	fi
+	# name, release download path
+	local name path
+	while read -r name path; do
+		[[ -f "$plugins_dir/$name.wasm" ]] && continue
+		echo "Installing $name plugin..."
+		# A failed download must not stop the steps after this one, or leave a
+		# partial file that later runs take for an installed plugin.
+		if curl -fsSL "https://github.com/$path" -o "$plugins_dir/$name.wasm.part"; then
+			mv "$plugins_dir/$name.wasm.part" "$plugins_dir/$name.wasm"
+		else
+			rm -f "$plugins_dir/$name.wasm.part"
+			echo "  Warning: could not download $name; re-run bootstrap to try again."
+		fi
+	done <<-'PLUGINS'
+		zellij-autolock fresh2dev/zellij-autolock/releases/latest/download/zellij-autolock.wasm
+		zellij-forgot karimould/zellij-forgot/releases/latest/download/zellij_forgot.wasm
+		zjstatus dj95/zjstatus/releases/latest/download/zjstatus.wasm
+	PLUGINS
 }
 
 install_claude_mcp_servers() {
