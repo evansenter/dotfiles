@@ -51,79 +51,6 @@ setup_test_env() {
     export PATH="$TEST_TMP/bin:$PATH"
     mkdir -p "$TEST_TMP/bin" "$TEST_TMP/tmp"
     export TMPDIR="$TEST_TMP/tmp" # keep the hooks away from the caches live sessions use
-
-    # Create mock jq that works
-    cat > "$TEST_TMP/bin/jq" << 'EOF'
-#!/bin/bash
-# Mock jq - minimal implementation for testing
-input=$(cat)
-if [[ "$*" == *".display_id"* ]]; then
-    echo "$input" | grep -o '"display_id":"[^"]*"' | cut -d'"' -f4 || echo ""
-elif [[ "$*" == *".session_id"* ]]; then
-    echo "$input" | grep -o '"session_id":"[^"]*"' | cut -d'"' -f4 || echo ""
-elif [[ "$*" == *".cwd"* ]]; then
-    echo "$input" | grep -o '"cwd":"[^"]*"' | cut -d'"' -f4 || echo ""
-elif [[ "$*" == *".trigger"* ]]; then
-    echo "$input" | grep -o '"trigger":"[^"]*"' | cut -d'"' -f4 || echo "auto"
-elif [[ "$*" == *".source"* ]]; then
-    echo "$input" | grep -o '"source":"[^"]*"' | cut -d'"' -f4 || echo "startup"
-elif [[ "$*" == *".tool_name"* ]]; then
-    echo "$input" | grep -o '"tool_name":"[^"]*"' | cut -d'"' -f4 || echo ""
-elif [[ "$*" == *".error"* ]]; then
-    echo "$input" | grep -o '"error":"[^"]*"' | cut -d'"' -f4 || echo ""
-elif [[ "$*" == *".is_interrupt"* ]]; then
-    echo "$input" | grep -o '"is_interrupt":[a-z]*' | cut -d':' -f2 || echo "false"
-elif [[ "$*" == *".task_id"* ]]; then
-    echo "$input" | grep -o '"task_id":"[^"]*"' | cut -d'"' -f4 || echo ""
-elif [[ "$*" == *".task_subject"* ]]; then
-    echo "$input" | grep -o '"task_subject":"[^"]*"' | cut -d'"' -f4 || echo ""
-elif [[ "$*" == *".task_description"* ]]; then
-    echo "$input" | grep -o '"task_description":"[^"]*"' | cut -d'"' -f4 || echo ""
-elif [[ "$*" == *".team_name"* ]]; then
-    echo "$input" | grep -o '"team_name":"[^"]*"' | cut -d'"' -f4 || echo ""
-elif [[ "$*" == *".notification_type"* ]]; then
-    echo "$input" | grep -o '"notification_type":"[^"]*"' | cut -d'"' -f4 || echo ""
-elif [[ "$*" == *".message"* ]]; then
-    # Emulate notification.sh's jq-side truncation filter (ASCII only)
-    m=$(echo "$input" | grep -o '"message":"[^"]*"' | cut -d'"' -f4) || m=""
-    if [[ "$*" == *"length > 60"* ]] && (( ${#m} > 60 )); then
-        echo "${m:0:57}..."
-    else
-        echo "$m"
-    fi
-elif [[ "$*" == *"-e"* ]] && [[ "$*" == *".event_id"* ]]; then
-    # For jq -e '.event_id' checks - return success if event_id exists
-    if echo "$input" | grep -q '"event_id"'; then
-        echo "$input" | grep -o '"event_id":[0-9]*' | cut -d':' -f2
-        exit 0
-    else
-        exit 1
-    fi
-elif [[ "$*" == *"-e"* ]] && [[ "$*" == *".success"* ]]; then
-    # For jq -e '.success == true' checks
-    if echo "$input" | grep -q '"success":true'; then
-        exit 0
-    else
-        exit 1
-    fi
-elif [[ "$*" == *"-e"* ]]; then
-    # For other jq -e checks, just pass through
-    echo "$input"
-else
-    echo "$input"
-fi
-EOF
-    chmod +x "$TEST_TMP/bin/jq"
-}
-
-# The mock jq in setup_test_env doesn't implement -s/slurp or match()/scan()
-# with complex queries. Tests that exercise the real jq pipeline discover the
-# real jq binary and prepend its directory, so they work both locally and on
-# CI runners regardless of where jq is installed (/opt/homebrew, /usr, etc.).
-_real_jq_path() {
-    local real_jq
-    real_jq=$(PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" command -v jq 2>/dev/null || true)
-    [[ -n "$real_jq" ]] && dirname "$real_jq" || echo "/usr/bin"
 }
 
 teardown_test_env() {
@@ -158,7 +85,7 @@ test_session_start_names_tab() {
 test_settings_hooks_exist() {
     # Claude Code reports an error on every event for a missing script
     local cmds cmd
-    cmds=$("$(_real_jq_path)/jq" -r '.hooks[][].hooks[].command' "$HOOKS_DIR/../settings.json") && [[ -n "$cmds" ]] || return 1
+    cmds=$(jq -r '.hooks[][].hooks[].command' "$HOOKS_DIR/../settings.json") && [[ -n "$cmds" ]] || return 1
     while read -r cmd; do
         cmd="${cmd%% *}"
         [[ -x "$HOOKS_DIR/${cmd##*/}" ]] || return 1
@@ -184,9 +111,8 @@ test_statusline_handles_empty_input() {
 }
 
 # Usage: run_statusline JSON [CACHE_ROOT]
-# Uses real jq, since the harness mocks it.
 run_statusline() {
-    STATUSLINE_NO_LINKS="${NO_LINKS:-}" TMPDIR="${2:-$TMPDIR}" PATH="$TEST_TMP/statusline-bin:$(_real_jq_path):$PATH" \
+    STATUSLINE_NO_LINKS="${NO_LINKS:-}" TMPDIR="${2:-$TMPDIR}" PATH="$TEST_TMP/statusline-bin:$PATH" \
         bash "$STATUSLINE_SCRIPT" <<< "$1" 2>/dev/null
 }
 
@@ -252,8 +178,6 @@ MOCK_GH
 test_statusline_dirty_hides_ci() {
     local root="$TEST_TMP/statusline-dirty" repo="$TEST_TMP/statusline-repo" output
     mkdir -p "$root/claude-statusline-gh" "$repo"
-    local -x PATH="/usr/bin:$PATH" # real git, not the harness mock
-    PATH="$(_real_jq_path):$PATH"
     git -C "$repo" init -q -b issue-42
     echo a > "$repo/f"
     git -C "$repo" add f
@@ -314,10 +238,8 @@ test_iterm_cc_status_settings_use_guard() {
     # `it2 handle-agent-hook` is what cc-status runs, so it would also report twice
     ! grep -qE 'iterm2/cc-status|handle-agent-hook' "$settings" || return 1
 
-    # Real jq: the harness puts a mock jq first on PATH, which would return
-    # nothing here and make this check pass vacuously
     local missing
-    missing=$(PATH="$(_real_jq_path):$PATH" jq -r '
+    missing=$(jq -r '
         ["Notification","PermissionRequest","PostToolUse","PreToolUse",
          "SessionEnd","SessionStart","Stop","StopFailure","SubagentStop",
          "UserPromptSubmit"]
@@ -465,19 +387,16 @@ test_notification_empty_message_no_pipe() {
 }
 
 test_notification_truncates_long_message() {
-    # Coverage boundary: the mock jq slices bytes, real jq slices codepoints,
-    # so only ASCII truncation is regression-testable here. Multibyte safety
-    # is jq's behavior (verified manually against real jq); a UTF-8 case would
-    # diverge under the mock.
+    # Two-byte characters: cutting by bytes would split one or keep too few
     setup_mock_zellij
 
     local long_msg
-    long_msg=$(printf 'x%.0s' {1..80})
+    long_msg=$(printf 'é%.0s' {1..80})
     echo "{\"message\":\"$long_msg\"}" \
         | ZELLIJ=1 bash "$HOOKS_DIR/notification.sh"
 
     # 57 chars + "..." — the 80-char original must not appear
-    grep -qF "$(printf 'x%.0s' {1..57})..." "$ZJ_CAPTURE" \
+    grep -qF "$(printf 'é%.0s' {1..57})..." "$ZJ_CAPTURE" \
         && ! grep -qF "$long_msg" "$ZJ_CAPTURE"
 }
 

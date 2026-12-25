@@ -204,17 +204,12 @@ Register hooks in `settings.json`:
 
 Triggers used in this repo:
 - `SessionStart` - Session begins
-- `SessionEnd` - Session ends
 - `UserPromptSubmit` - User sends message
 - `Stop` - Claude finishes response (can block via `{"decision": "block"}`)
-- `PreCompact` - Before context summarization
-- `PostToolUseFailure` - A tool call failed
-- `TaskCreated` / `TaskCompleted` - Task lifecycle (TaskCreate tool; also Agent Teams)
-- `TeammateIdle` - Teammate agent has no work (Agent Teams)
 - `Notification` - Claude Code sends a notification (permission prompts, idle waits, background-agent events)
-- `PreToolUse` / `PostToolUse` / `PermissionRequest` / `StopFailure` / `SubagentStop` - Only `iterm-cc-status.sh`, which forwards status to iTerm2
+- `SessionEnd` / `PreToolUse` / `PostToolUse` / `PermissionRequest` / `StopFailure` / `SubagentStop` - Only `iterm-cc-status.sh`, which forwards status to iTerm2
 
-Claude Code has more (PostCompact, MessageDisplay, CwdChanged, FileChanged, PermissionDenied, Elicitation…) — check current docs before assuming a trigger doesn't exist.
+Claude Code has more (PreCompact, PostToolUseFailure, TaskCreated, TeammateIdle, PostCompact, MessageDisplay, CwdChanged, FileChanged, PermissionDenied, Elicitation…) — check current docs before assuming a trigger doesn't exist.
 
 ## Reference
 
