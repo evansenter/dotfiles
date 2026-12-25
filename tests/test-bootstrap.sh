@@ -260,24 +260,9 @@ test_iterm_snapshot_has_no_dynamic_residue() {
         "$SCRIPT_DIR/../preferences/iTerm.json"
 }
 
+# sudo is a stand-in: the whisper-cli branch reaches outside the temp HOME
 _run_cleanup_legacy_configs() {
-    # Runs the REAL cleanup_legacy_configs against a temp HOME. Returns non-zero if
-    # the function couldn't be extracted, so a reformatted header fails the negative
-    # test loudly instead of passing vacuously on "nothing ran".
-    local body
-    body=$(sed -n '/^cleanup_legacy_configs()/,/^}/p' "$BOOTSTRAP")
-    [[ -n "$body" ]] || return 1
-
-    # Subshell: eval defines cleanup_legacy_configs globally regardless of nesting,
-    # and so do the stubs — scoping them here keeps them out of later tests.
-    (
-        # The whisper-cli branch is the one statement that reaches outside the temp
-        # HOME, and CI runs on Ubuntu with passwordless sudo — inert there only
-        # because the file happens not to exist. A function shadows the PATH lookup.
-        sudo() { :; }
-        eval "$body"
-        cleanup_legacy_configs >/dev/null 2>&1
-    )
+    _with_bootstrap "$HOME" 'sudo() { :; }; cleanup_legacy_configs' >/dev/null 2>&1
 }
 
 # ============================================================================
@@ -286,11 +271,6 @@ _run_cleanup_legacy_configs() {
 
 test_bootstrap_syntax() {
     bash -n "$BOOTSTRAP"
-}
-
-test_bootstrap_handles_cargo_sweep() {
-    # bootstrap.sh should handle cargo-sweep (LaunchAgent install + legacy cron removal)
-    grep -q 'cargo-sweep' "$BOOTSTRAP"
 }
 
 test_cargo_sweep_script_exists() {
@@ -302,104 +282,29 @@ test_cargo_sweep_syntax() {
     bash -n "$SCRIPT_DIR/../home/.bin/cargo-sweep-all"
 }
 
-test_configure_claude_local_settings_exists() {
-    # bootstrap.sh should have the configure_claude_local_settings function
-    grep -q 'configure_claude_local_settings' "$BOOTSTRAP"
-}
-
-test_sync_dotfiles_wires_agy_setup() {
-    # sync_dotfiles must invoke symlink_agy_configs and install_agy_mcp_servers
-    local sync_body
-    sync_body=$(sed -n '/^sync_dotfiles()/,/^}/p' "$BOOTSTRAP")
-    grep -q 'symlink_agy_configs' <<<"$(grep -v '^\s*#' <<<"$sync_body")" && \
-    grep -q 'install_agy_mcp_servers' <<<"$(grep -v '^\s*#' <<<"$sync_body")"
-}
-
 test_prompt_ai_install_detects_installed_assistant() {
-    # If claude or agy is installed, prompt_ai_install must detect it and set
-    # INSTALL_AI=true even in non-interactive sessions (! -t 0)
-    local stub; stub=$(mktemp -d)
-    [[ -n "$stub" ]] || return 1
-    touch "$stub/agy"
-    chmod +x "$stub/agy"
-
-    local ok=0
-    local result
-    result=$(
-        PATH="$stub:$PATH"
-        export INSTALL_AI=""
-        eval "$(sed -n '/^prompt_ai_install() {/,/^}/p' "$BOOTSTRAP")"
-        prompt_ai_install </dev/null
-        echo "$INSTALL_AI"
-    ) || ok=1
-    [[ "$result" == "true" ]] || ok=1
-    rm -rf "$stub"
-    return $ok
-}
-
-_load_symlink_agy_configs() {
-    local body
-    body=$(sed -n '/^symlink_agy_configs() {/,/^}/p' "$BOOTSTRAP" \
-        | sed -e 's|^\([[:space:]]*\)dotfiles_dir="\$(cd .*|\1dotfiles_dir="${TEST_DOTFILES_DIR:-$SCRIPT_DIR/..}"|')
-    [[ -n "$body" ]] || return 1
-    eval "$body"
+    # An installed claude or agy means INSTALL_AI=true, even without a TTY
+    local out
+    out=$(INSTALL_AI="" _with_bootstrap "$HOME" 'PATH=; agy() { :; }; prompt_ai_install; echo "$INSTALL_AI"' </dev/null)
+    [[ "$out" == true ]]
 }
 
 test_symlink_agy_configs_behavior() {
-    local fake_home; fake_home=$(mktemp -d)
-    [[ -n "$fake_home" ]] || return 1
-    local ok=0
-
-    # Subshell to keep evaluated function out of global test environment
-    # (a) Creates symlink pointing to dotfiles home/.claude/CLAUDE.md
-    (
-        _load_symlink_agy_configs || exit 1
-        HOME="$fake_home" symlink_agy_configs >/dev/null
-    ) || ok=1
-    [[ -L "$fake_home/.gemini/GEMINI.md" ]] || ok=1
-    [[ "$(readlink "$fake_home/.gemini/GEMINI.md")" == "$SCRIPT_DIR/../home/.claude/CLAUDE.md" ]] || ok=1
-
-    # (b) Re-run is idempotent (no output)
-    local output
-    output=$(
-        _load_symlink_agy_configs || exit 1
-        HOME="$fake_home" symlink_agy_configs
-    ) || ok=1
-    [[ -z "$output" ]] || ok=1
-
-    # (c) Replaces stale/wrong symlink
-    ln -sf "/tmp/wrong-target" "$fake_home/.gemini/GEMINI.md"
-    (
-        _load_symlink_agy_configs || exit 1
-        HOME="$fake_home" symlink_agy_configs >/dev/null
-    ) || ok=1
-    [[ "$(readlink "$fake_home/.gemini/GEMINI.md")" == "$SCRIPT_DIR/../home/.claude/CLAUDE.md" ]] || ok=1
-
-    rm -rf "$fake_home"
+    local home ok=0 repo; home=$(mktemp -d); repo="$(cd "$SCRIPT_DIR/.." && pwd -P)"
+    [[ -n "$home" ]] || return 1
+    mkdir -p "$home/.gemini"
+    ln -s /tmp/wrong-target "$home/.gemini/GEMINI.md"
+    # Replaces a wrong link, then has nothing left to do
+    [[ -n "$(_with_bootstrap "$home" symlink_agy_configs)" ]] || ok=1
+    [[ "$(readlink "$home/.gemini/GEMINI.md")" == "$repo/home/.claude/CLAUDE.md" ]] || ok=1
+    [[ -z "$(_with_bootstrap "$home" symlink_agy_configs)" ]] || ok=1
+    rm -rf "$home"
     return $ok
-}
-
-test_install_agy_mcp_servers_exists() {
-    grep -q 'install_agy_mcp_servers' "$BOOTSTRAP"
 }
 
 test_agents_md_symlink_exists() {
     [[ -L "$SCRIPT_DIR/../AGENTS.md" ]] && \
     [[ "$(readlink "$SCRIPT_DIR/../AGENTS.md")" == "CLAUDE.md" ]]
-}
-
-test_settings_local_skips_gateway_host() {
-    # The function should skip on mac-mini (gateway host)
-    grep -q 'mac-mini' "$BOOTSTRAP" && \
-    grep -q 'HOSTNAME' "$BOOTSTRAP"
-}
-
-test_sync_dotfiles_no_package_install() {
-    # sync_dotfiles must not call package installers directly — packages are
-    # handled by the PULL guard so they only run with --pull
-    local sync_body
-    sync_body=$(sed -n '/^sync_dotfiles()/,/^}/p' "$BOOTSTRAP")
-    ! grep -qE 'install_brew_packages|install_packages|install_apt_packages|install_steamos_packages' <<<"$(grep -v '^\s*#' <<<"$sync_body")"
 }
 
 test_no_documents_projects_refs() {
@@ -422,101 +327,42 @@ test_no_documents_projects_refs() {
 # SteamOS / Linux compatibility tests
 # ============================================================================
 
-test_steamos_detection() {
-    grep -q 'is_steamos' "$BOOTSTRAP"
-}
-
-test_steamos_packages() {
-    grep -q 'install_steamos_packages' "$BOOTSTRAP"
-}
-
-test_set_default_shell() {
-    grep -q 'set_default_shell' "$BOOTSTRAP"
+test_linux_package_dispatch() {
+    # SteamOS has no writable system folders, so it must never get the apt path
+    local stubs='uname() { echo Linux; }; apt-get() { :; }
+        install_steamos_packages() { echo steamos; }; install_apt_packages() { echo apt; }
+        install_linux_common_packages() { :; }; '
+    [[ "$(_with_bootstrap "$HOME" "$stubs is_steamos() { return 0; }; install_packages")" == steamos ]] &&
+        [[ "$(_with_bootstrap "$HOME" "$stubs is_steamos() { return 1; }; install_packages")" == apt ]]
 }
 
 test_steamos_no_usr_local() {
-    # install_steamos_packages should not write to /usr/local (comments ok)
-    local steamos_func
-    steamos_func=$(sed -n '/^install_steamos_packages()/,/^}/p' "$BOOTSTRAP")
-    ! grep -q '/usr/local' <<<"$(grep -v '^\s*#' <<<"$steamos_func")"
+    # declare -f prints the function bash loaded, without its comments
+    local body
+    body=$(_with_bootstrap "$HOME" 'declare -f install_steamos_packages') && [[ -n "$body" ]] &&
+        ! grep -q '/usr/local' <<<"$body"
 }
 
 # ============================================================================
 # Flag combination tests
 # ============================================================================
 
-# Helper: run bootstrap.sh with args, capturing which functions are called.
-# Overrides all side-effect functions with stubs that log to a temp file.
-# Returns the log so tests can check which functions ran and in what order.
-#
-# NOTE: The argument parsing logic below is duplicated from bootstrap.sh's main
-# execution block. If bootstrap.sh's flag handling changes, update this mock to
-# match — otherwise tests will pass against stale logic.
-run_bootstrap_with_mocks() {
-    local log
-    log=$(mktemp)
-    local mock_script
-    mock_script=$(mktemp)
-
-    # Build a wrapper that:
-    # 1. Defines stub functions that log their name
-    # 2. Overrides 'read' to auto-answer 'y' (simulate confirmation)
-    # 3. Sources bootstrap.sh to get function definitions
-    # 4. Re-overrides the functions with stubs
-    # 5. Runs the main execution block
-    cat > "$mock_script" << 'WRAPPER'
-#!/usr/bin/env bash
-set -euo pipefail
-
-LOG_FILE="__LOG__"
-
-# Stub functions that log their name
-update_packages() { echo "update_packages" >> "$LOG_FILE"; }
-install_packages() { echo "install_packages" >> "$LOG_FILE"; }
-pull_latest() { echo "pull_latest" >> "$LOG_FILE"; }
-sync_dotfiles() { echo "sync_dotfiles" >> "$LOG_FILE"; }
-
-# Override read to auto-confirm
-read() { REPLY="y"; }
-
-# Mirror bootstrap.sh argument parsing and execution logic
-FORCE=false
-PULL=false
-for arg in "$@"; do
-    case "$arg" in
-        --force|-f) FORCE=true ;;
-        --pull|-p) PULL=true ;;
-    esac
-done
-
-if [[ "$PULL" == true ]]; then
-    pull_latest
-    install_packages
-    update_packages
-fi
-
-if [[ "$FORCE" == true ]]; then
-    sync_dotfiles
-else
-    read -p "confirm? " -n 1
-    if [[ $REPLY =~ ^[Yy]$ ]]; then
-        sync_dotfiles
-    fi
-fi
-WRAPPER
-
-    # Substitute log path
-    sed -i.bak "s|__LOG__|$log|g" "$mock_script"
-    rm -f "${mock_script}.bak"
-
-    chmod +x "$mock_script"
-    bash "$mock_script" "$@" 2>/dev/null
-    local exit_code=$?
-
-    cat "$log"
-    rm -f "$log" "$mock_script"
-    return $exit_code
+# Runs the real main with its steps stubbed, answering the prompt with $1.
+# Prints the steps it ran, space separated.
+_run_main() {
+    local answer="$1"
+    shift
+    # A HOME that doesn't exist, and a stop if a step was renamed: a step that
+    # isn't stubbed must never run for real.
+    printf %s "$answer" | _with_bootstrap /nonexistent "
+        for step in pull_latest install_packages update_packages sync_dotfiles apply_macos_defaults; do
+            declare -F \$step >/dev/null || exit 1
+            eval \"\$step() { printf '%s ' \$step; }\"
+        done
+        main $*" 2>/dev/null | tr -d '\n'
 }
+
+FULL_RUN="pull_latest install_packages update_packages sync_dotfiles apply_macos_defaults "
 
 test_flag_help() {
     local output
@@ -527,93 +373,47 @@ test_flag_help() {
 }
 
 test_flag_force_only() {
-    # --force: just sync dotfiles without prompt (no pull by default)
-    local output
-    output=$(run_bootstrap_with_mocks --force)
-    [[ "$output" == "sync_dotfiles" ]]
+    # No prompt: works with nothing on stdin
+    [[ "$(_run_main "" --force)" == "sync_dotfiles " ]]
 }
 
 test_flag_pull_force() {
-    # --pull --force: pull, install packages, and sync dotfiles without prompt
-    local output
-    output=$(run_bootstrap_with_mocks --pull --force)
-    local line1 line2 line3 line4
-    line1=$(echo "$output" | sed -n '1p')
-    line2=$(echo "$output" | sed -n '2p')
-    line3=$(echo "$output" | sed -n '3p')
-    line4=$(echo "$output" | sed -n '4p')
-    [[ "$line1" == "pull_latest" ]] && \
-    [[ "$line2" == "install_packages" ]] && \
-    [[ "$line3" == "update_packages" ]] && \
-    [[ "$line4" == "sync_dotfiles" ]]
+    [[ "$(_run_main "" --pull --force)" == "$FULL_RUN" ]]
 }
 
 test_flag_pull_only() {
-    # --pull without --force prompts, our mock auto-confirms
-    local output
-    output=$(run_bootstrap_with_mocks --pull)
-    local line1 line2 line3 line4
-    line1=$(echo "$output" | sed -n '1p')
-    line2=$(echo "$output" | sed -n '2p')
-    line3=$(echo "$output" | sed -n '3p')
-    line4=$(echo "$output" | sed -n '4p')
-    [[ "$line1" == "pull_latest" ]] && \
-    [[ "$line2" == "install_packages" ]] && \
-    [[ "$line3" == "update_packages" ]] && \
-    [[ "$line4" == "sync_dotfiles" ]]
+    [[ "$(_run_main y --pull)" == "$FULL_RUN" ]]
 }
 
 test_flag_short_forms() {
-    # -p should work identically to --pull
-    local output
-    output=$(run_bootstrap_with_mocks -f -p)
-    local line1 line2 line3 line4
-    line1=$(echo "$output" | sed -n '1p')
-    line2=$(echo "$output" | sed -n '2p')
-    line3=$(echo "$output" | sed -n '3p')
-    line4=$(echo "$output" | sed -n '4p')
-    [[ "$line1" == "pull_latest" ]] && \
-    [[ "$line2" == "install_packages" ]] && \
-    [[ "$line3" == "update_packages" ]] && \
-    [[ "$line4" == "sync_dotfiles" ]]
+    [[ "$(_run_main "" -f -p)" == "$FULL_RUN" ]]
 }
 
 test_flag_no_args_prompts() {
-    # No flags: just sync dotfiles with prompt (mock auto-confirms), no pull
-    local output
-    output=$(run_bootstrap_with_mocks)
-    [[ "$output" == "sync_dotfiles" ]]
+    [[ "$(_run_main y)" == "sync_dotfiles " && "$(_run_main n)" == "" ]]
 }
 
 # ============================================================================
 # New-machine readiness (behavioral)
 # ============================================================================
 
-# Load the REAL is_gateway_host definition from bootstrap.sh (not a copy),
-# without executing bootstrap's unguarded main.
-_load_is_gateway_host() {
-    eval "$(sed -n '/^is_gateway_host() {/,/^}/p' "$BOOTSTRAP")"
-}
+_is_gateway() { _with_bootstrap "$HOME" "HOSTNAME='$1'; is_gateway_host"; }
 
 test_gateway_host_matches_plain() {
-    _load_is_gateway_host
-    HOSTNAME="mac-mini" is_gateway_host
+    _is_gateway "mac-mini"
 }
 
 test_gateway_host_matches_bonjour_suffix() {
     # macOS Bonjour appends -N on mDNS collision; the gate must still match.
-    _load_is_gateway_host
-    HOSTNAME="mac-mini-2" is_gateway_host
+    _is_gateway "mac-mini-2"
 }
 
 test_gateway_host_matches_fqdn() {
-    _load_is_gateway_host
-    HOSTNAME="mac-mini-2.tailac7b3c.ts.net" is_gateway_host
+    _is_gateway "mac-mini-2.tailac7b3c.ts.net"
 }
 
 test_gateway_host_rejects_other() {
-    _load_is_gateway_host
-    ! HOSTNAME="steamdeck" is_gateway_host && ! HOSTNAME="mac-mini-laptop" is_gateway_host
+    ! _is_gateway "steamdeck" && ! _is_gateway "mac-mini-laptop"
 }
 
 # obsidian-mcp-start must NOT exec the server when the Obsidian REST API is down
@@ -801,32 +601,26 @@ test_setup_server_stops_before_changing_anything() {
     return $ok
 }
 
-# Load the REAL install_launch_agent, but redirect its dotfiles_dir (derived from
-# BASH_SOURCE, which eval can't satisfy) at a fixture tree. Everything else —
-# __HOME__ substitution, the cmp-based idempotency guard, the launchctl reload —
-# is the genuine bootstrap logic.
-_load_install_launch_agent() {
-    # Handles both declaration styles: the one-line `local dotfiles_dir="$(...)"`
-    # and the SC2155-split `local dotfiles_dir` + `dotfiles_dir="$(cd ...)"`.
-    eval "$(sed -n '/^install_launch_agent() {/,/^}/p' "$BOOTSTRAP" \
-        | sed -e 's|local dotfiles_dir=.*|local dotfiles_dir="${TEST_DOTFILES_DIR:?}"|' \
-              -e 's|^\([[:space:]]*\)dotfiles_dir="\$(cd .*|\1dotfiles_dir="${TEST_DOTFILES_DIR:?}"|')"
+# _install_test_agent ROOT HOME: runs install_launch_agent from a copy of
+# bootstrap.sh in ROOT, which it takes as the dotfiles folder.
+_install_test_agent() {
+    cp "$BOOTSTRAP" "$1/bootstrap.sh"
+    BOOTSTRAP="$1/bootstrap.sh" _with_bootstrap "$2" '
+        launchctl() { echo "$@" >> "$HOME/launchctl.calls"; }
+        install_launch_agent test.plist' 2>&1
 }
 
 test_launch_agent_substitutes_home() {
-    _load_install_launch_agent
-    local root home stub; root=$(mktemp -d); home=$(mktemp -d); stub=$(mktemp -d)
+    local root home; root=$(mktemp -d); home=$(mktemp -d)
     mkdir -p "$root/LaunchAgents"
     printf '<plist><string>__HOME__/.local/log/x.log</string></plist>\n' > "$root/LaunchAgents/test.plist"
-    printf '#!/bin/bash\necho "$@" >> "%s/launchctl.calls"\nexit 0\n' "$home" > "$stub/launchctl"
-    chmod +x "$stub/launchctl"
-    PATH="$stub:$PATH" HOME="$home" TEST_DOTFILES_DIR="$root" install_launch_agent "test.plist" >/dev/null 2>&1
+    _install_test_agent "$root" "$home" >/dev/null
     local dest="$home/Library/LaunchAgents/test.plist" ok=0
     [[ -f "$dest" ]] || ok=1
     grep -q "$home/.local/log/x.log" "$dest" 2>/dev/null || ok=1   # __HOME__ expanded
     grep -q '__HOME__' "$dest" 2>/dev/null && ok=1                  # placeholder gone
     grep -q 'bootstrap' "$home/launchctl.calls" 2>/dev/null || ok=1 # agent (re)loaded
-    rm -rf "$root" "$home" "$stub"
+    rm -rf "$root" "$home"
     return $ok
 }
 
@@ -837,20 +631,17 @@ test_jellyfin_agent_uses_polling_file_watcher() {
 }
 
 test_launch_agent_idempotent_on_unchanged_plist() {
-    _load_install_launch_agent
-    local root home stub; root=$(mktemp -d); home=$(mktemp -d); stub=$(mktemp -d)
+    local root home; root=$(mktemp -d); home=$(mktemp -d)
     mkdir -p "$root/LaunchAgents"
     printf '<plist><string>__HOME__/x</string></plist>\n' > "$root/LaunchAgents/test.plist"
-    printf '#!/bin/bash\necho "$@" >> "%s/launchctl.calls"\nexit 0\n' "$home" > "$stub/launchctl"
-    chmod +x "$stub/launchctl"
-    PATH="$stub:$PATH" HOME="$home" TEST_DOTFILES_DIR="$root" install_launch_agent "test.plist" >/dev/null 2>&1
+    _install_test_agent "$root" "$home" >/dev/null
     : > "$home/launchctl.calls"   # reset after first install
     local out
-    out=$(PATH="$stub:$PATH" HOME="$home" TEST_DOTFILES_DIR="$root" install_launch_agent "test.plist" 2>&1)
+    out=$(_install_test_agent "$root" "$home")
     local ok=0
     grep -q 'Installing' <<<"$out" && ok=1                      # no reinstall message
     [[ -s "$home/launchctl.calls" ]] && ok=1                        # launchctl not called again
-    rm -rf "$root" "$home" "$stub"
+    rm -rf "$root" "$home"
     return $ok
 }
 
@@ -926,12 +717,6 @@ test_prompt_ai_install_announces_non_tty_skip() {
     grep -q '^VALUE=false$' <<< "$out"
 }
 
-test_install_ai_default_is_env_respecting() {
-    # Guard the mechanism itself: a future edit back to `export INSTALL_AI=""`
-    # would restore the clobber and defeat every test above.
-    grep -q 'export INSTALL_AI="\${INSTALL_AI:-}"' "$BOOTSTRAP"
-}
-
 test_install_tailscale_env_override_survives_sourcing() {
     local out
     out=$(INSTALL_TAILSCALE=true _run_sourced 'echo "VALUE=$INSTALL_TAILSCALE"') || return 1
@@ -957,10 +742,6 @@ test_prompt_tailscale_install_skips_non_tty() {
     grep -qi 'skipping Tailscale setup' <<< "$out" && \
     grep -q 'INSTALL_TAILSCALE=true' <<< "$out" && \
     grep -q '^VALUE=false$' <<< "$out"
-}
-
-test_install_tailscale_default_is_env_respecting() {
-    grep -q 'export INSTALL_TAILSCALE="\${INSTALL_TAILSCALE:-}"' "$BOOTSTRAP"
 }
 
 test_prompt_tailscale_install_detects_installed() {
@@ -1209,9 +990,15 @@ test_npm_auth_if_available_skips_quietly() {
 }
 
 test_bootstrap_delegates_to_npm_auth() {
-    # One implementation: bootstrap must call the helper, not carry a copy.
-    grep -q 'home/.bin/npm-auth" --if-available' "$BOOTSTRAP" &&
-        ! grep -q 'gcloud auth print-access-token' "$BOOTSTRAP"
+    # One implementation: bootstrap must run the helper, not carry a copy
+    local root ok=0; root=$(mktemp -d)
+    mkdir -p "$root/home/.bin"
+    cp "$BOOTSTRAP" "$root/bootstrap.sh"
+    printf '#!/bin/bash\necho "helper $*"\n' > "$root/home/.bin/npm-auth"
+    chmod +x "$root/home/.bin/npm-auth"
+    [[ "$(BOOTSTRAP="$root/bootstrap.sh" _with_bootstrap "$HOME" configure_npm_registry)" == "helper --if-available" ]] || ok=1
+    rm -rf "$root"
+    return $ok
 }
 
 main() {
@@ -1237,21 +1024,13 @@ main() {
 
     echo "=== bootstrap structure ==="
     run_test "syntax check" "test_bootstrap_syntax"
-    run_test "handles cargo-sweep setup" "test_bootstrap_handles_cargo_sweep"
     run_test "cargo-sweep script exists and executable" "test_cargo_sweep_script_exists"
     run_test "cargo-sweep script syntax" "test_cargo_sweep_syntax"
-    run_test "configure_claude_local_settings exists" "test_configure_claude_local_settings_exists"
     run_test "prompt_ai_install detects installed assistant" "test_prompt_ai_install_detects_installed_assistant"
-    run_test "sync_dotfiles wires agy setup" "test_sync_dotfiles_wires_agy_setup"
     run_test "symlink_agy_configs behavior" "test_symlink_agy_configs_behavior"
-    run_test "install_agy_mcp_servers exists" "test_install_agy_mcp_servers_exists"
     run_test "AGENTS.md symlink exists" "test_agents_md_symlink_exists"
-    run_test "settings.local.json skips gateway host" "test_settings_local_skips_gateway_host"
-    run_test "sync_dotfiles has no package installers" "test_sync_dotfiles_no_package_install"
     run_test "no ~/Documents/projects references" "test_no_documents_projects_refs"
-    run_test "SteamOS detection function exists" "test_steamos_detection"
-    run_test "SteamOS package function exists" "test_steamos_packages"
-    run_test "set_default_shell function exists" "test_set_default_shell"
+    run_test "Linux package dispatch: SteamOS and apt" "test_linux_package_dispatch"
     run_test "no hardcoded /usr/local in SteamOS path" "test_steamos_no_usr_local"
     echo ""
 
@@ -1261,7 +1040,7 @@ main() {
     run_test "--pull --force: full pipeline no prompt" "test_flag_pull_force"
     run_test "--pull runs pull+install+update+sync" "test_flag_pull_only"
     run_test "short flags (-f -p) match long flags" "test_flag_short_forms"
-    run_test "no flags: sync dotfiles with prompt" "test_flag_no_args_prompts"
+    run_test "no flags: syncs only after a yes" "test_flag_no_args_prompts"
     echo ""
 
     echo "=== new-machine readiness ==="
@@ -1281,12 +1060,10 @@ main() {
     run_test "INSTALL_AI=false survives sourcing" "test_install_ai_env_false_survives_sourcing"
     run_test "unrecognized INSTALL_AI warns and unsets" "test_install_ai_rejects_unrecognized_value"
     run_test "non-TTY skip is announced" "test_prompt_ai_install_announces_non_tty_skip"
-    run_test "INSTALL_AI default honours the environment" "test_install_ai_default_is_env_respecting"
     run_test "INSTALL_TAILSCALE=true survives sourcing" "test_install_tailscale_env_override_survives_sourcing"
     run_test "INSTALL_TAILSCALE=false survives sourcing" "test_install_tailscale_env_false_survives_sourcing"
     run_test "unrecognized INSTALL_TAILSCALE warns and unsets" "test_install_tailscale_rejects_unrecognized_value"
     run_test "prompt_tailscale_install skips on non-TTY" "test_prompt_tailscale_install_skips_non_tty"
-    run_test "INSTALL_TAILSCALE default honours the environment" "test_install_tailscale_default_is_env_respecting"
     run_test "prompt_tailscale_install detects installed tailscale" "test_prompt_tailscale_install_detects_installed"
     run_test "INSTALL_AI and INSTALL_TAILSCALE are independent" "test_install_ai_and_tailscale_are_independent"
     echo ""

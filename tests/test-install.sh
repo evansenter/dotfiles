@@ -66,13 +66,14 @@ export -f _log curl _registry claude agy ya
 STUBS
 
 # run HOME HOSTNAME SCRIPT [ARGS...]: a clean environment, so nothing from this
-# machine (tokens, INSTALL_AI, the real HOME) leaks in.
+# machine (tokens, INSTALL_AI, the real HOME) leaks in, and an unexpected prompt
+# fails instead of hanging.
 run() {
     local home="$1" host="$2"
     shift 2
     env -i HOME="$home" HOSTNAME="$host" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
         INSTALL_AI=true CALLS="$WORK/calls" CURL_FAILS="${CURL_FAILS:-}" \
-        /bin/bash -c 'source "$1"; shift; exec "$@"' _ "$WORK/stubs.sh" "$@" > "$WORK/out" 2>&1
+        /bin/bash -c 'source "$1"; shift; exec "$@"' _ "$WORK/stubs.sh" "$@" > "$WORK/out" 2>&1 < /dev/null
 }
 
 links() { find "$1" -type l -exec sh -c 'for l; do echo "$l -> $(readlink "$l")"; done' _ {} + | sort; }
@@ -132,7 +133,9 @@ check "links the themes" themes_linked "$H"
 check "downloads the zellij plugins" test -s "$H/.config/zellij/plugins/zjstatus.wasm"
 check "points at the gateway's event bus" grep -q '"AGENT_EVENT_BUS_URL": "https://' "$H/.claude/settings.local.json"
 check "registers the gateway's Obsidian server" grep -q 'claude mcp add .*https://.*/obsidian-mcp' "$WORK/calls"
+check "registers the Antigravity servers" test "$(grep -c "agy mcp add" "$WORK/calls")" == 2
 check "installs the LaunchAgents" agents_installed "$H" com.evansenter.trim-logs com.user.cargo-sweep
+check "installs no packages without --pull" test -z "$(grep -E "^(brew|npm install)" "$WORK/calls")"
 check "keeps gateway-only LaunchAgents off" test ! -e "$H/Library/LaunchAgents/com.evansenter.check-services.plist"
 
 echo "=== laptop: second run ==="
