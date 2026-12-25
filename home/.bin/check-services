@@ -5,8 +5,7 @@
 #   check-services --alert   say nothing unless a service goes down or comes back
 #
 # com.evansenter.check-services runs the --alert form every 5 minutes. It alerts
-# once per outage, not once per check, on the event bus and as a desktop
-# notification.
+# once per outage, not once per check, with a desktop notification.
 
 set -euo pipefail
 
@@ -38,15 +37,9 @@ is_up() {
 }
 
 send_alert() {
-    agent-event-bus-cli publish --type "$1" --signal-level actionable \
-        --title "$2" --payload "$3" >/dev/null 2>&1 ||
-        echo "$(date '+%F %T') could not publish to the event bus" >&2
-    # The event bus sends notifications too, but it may be the thing that's down
-    agent-event-bus-cli notify --title "$2" --message "$3" >/dev/null 2>&1 ||
-        osascript -e 'on run argv' \
-            -e 'display notification (item 2 of argv) with title (item 1 of argv)' \
-            -e 'end run' "$2" "$3" >/dev/null 2>&1 ||
-        echo "$(date '+%F %T') could not send a notification" >&2
+    "$(dirname "${BASH_SOURCE[0]}")/notify" "$1" "$2" && return
+    echo "$(date '+%F %T') could not send a notification, will retry" >&2
+    return 1
 }
 
 any_down=0
@@ -56,8 +49,9 @@ check() {
         $alert || echo "up    $name"
         if $alert && [[ -e "$marker" ]]; then
             echo "$(date '+%F %T') $name is back"
-            send_alert service_recovered "$name is back" "$name is answering again."
-            rm -f "$marker"
+            if send_alert "$name is back" "$name is answering again."; then
+                rm -f "$marker"
+            fi
         fi
         return
     fi
@@ -65,8 +59,9 @@ check() {
     $alert || echo "DOWN  $name ($url, log: $log)"
     if $alert && [[ ! -e "$marker" ]]; then
         echo "$(date '+%F %T') $name is down"
-        send_alert service_down "$name is down" "$name is not answering at $url. Log: $log"
-        touch "$marker"
+        if send_alert "$name is down" "$name is not answering at $url. Log: $log"; then
+            touch "$marker"
+        fi
     fi
 }
 
@@ -74,7 +69,6 @@ $alert && mkdir -p "$state_dir"
 contrib="$HOME/.claude/contrib"
 logs="$HOME/.local/log"
 
-check agent-event-bus http://127.0.0.1:8080/health "$contrib/agent-event-bus/agent-event-bus.err"
 check agent-session-analytics http://127.0.0.1:8081/mcp "$contrib/agent-session-analytics/agent-session-analytics.err"
 check jellyfin http://127.0.0.1:8096/health "$logs/jellyfin.err"
 # obsidian-mcp only runs while the Obsidian app is open, so closed is not down

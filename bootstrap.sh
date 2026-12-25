@@ -56,7 +56,7 @@ is_steamos() {
 
 # Returns 0 on the gateway host (mac-mini). Tolerates the macOS Bonjour "-N"
 # LocalHostName suffix appended on mDNS name collisions (e.g. "mac-mini-2"),
-# which a bare `== "mac-mini"` match would silently fail. See event-bus gotcha-4099.
+# which a bare `== "mac-mini"` match would silently fail.
 is_gateway_host() {
 	[[ "${HOSTNAME%%.*}" =~ ^mac-mini(-[0-9]+)?$ ]]
 }
@@ -295,7 +295,7 @@ configure_claude_local_settings() {
 	fi
 
 	# Skip if settings.local.json already has MCP URLs configured
-	if [[ -f "$settings_local" ]] && grep -q "AGENT_EVENT_BUS_URL" "$settings_local" 2>/dev/null; then
+	if [[ -f "$settings_local" ]] && grep -q "AGENT_SESSION_ANALYTICS_URL" "$settings_local" 2>/dev/null; then
 		return 0
 	fi
 
@@ -306,27 +306,25 @@ configure_claude_local_settings() {
 		if command -v jq &>/dev/null; then
 			local tmp
 			tmp=$(mktemp)
-			if jq --arg bus "https://${GATEWAY_HOST}/agent-event-bus/mcp" \
-			   --arg analytics "https://${GATEWAY_HOST}/agent-session-analytics/mcp" \
-			   '.env = (.env // {}) + {"AGENT_EVENT_BUS_URL": $bus, "AGENT_SESSION_ANALYTICS_URL": $analytics}' \
+			if jq --arg analytics "https://${GATEWAY_HOST}/agent-session-analytics/mcp" \
+			   '.env = (.env // {}) + {"AGENT_SESSION_ANALYTICS_URL": $analytics}' \
 			   "$settings_local" > "$tmp" 2>/dev/null; then
 				mv "$tmp" "$settings_local"
 				echo "Updated: ~/.claude/settings.local.json (remote MCP URLs)"
 			else
 				rm -f "$tmp"
 				echo "Warning: Failed to merge into settings.local.json (invalid JSON?)"
-				echo "  Manually add AGENT_EVENT_BUS_URL and AGENT_SESSION_ANALYTICS_URL"
+				echo "  Manually add AGENT_SESSION_ANALYTICS_URL"
 			fi
 		else
 			echo "Warning: jq not found, cannot update settings.local.json"
-			echo "  Manually add AGENT_EVENT_BUS_URL and AGENT_SESSION_ANALYTICS_URL"
+			echo "  Manually add AGENT_SESSION_ANALYTICS_URL"
 		fi
 	else
 		# Create new settings.local.json
 		cat > "$settings_local" << EOF
 {
   "env": {
-    "AGENT_EVENT_BUS_URL": "https://${GATEWAY_HOST}/agent-event-bus/mcp",
     "AGENT_SESSION_ANALYTICS_URL": "https://${GATEWAY_HOST}/agent-session-analytics/mcp"
   }
 }

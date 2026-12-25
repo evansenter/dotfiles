@@ -19,7 +19,7 @@ Cross-check within these groups:
 - **Work flow** (commands): /work, /pr-create, /pr-review, /watch-ci, /im-lost
 - **Audits** (agents, via the Agent tool): audit-codebase, audit-docs, audit-issues, audit-tests, audit-workflows; scheduled by /schedule-audits
 - **RFC** (commands): /rfc-create, /rfc-respond
-- **Coordination** (commands): /parallel-work, /broadcast, /event-bus-status
+- **Coordination** (commands): /parallel-work
 
 ## What to Look For
 

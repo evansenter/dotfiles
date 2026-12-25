@@ -129,9 +129,9 @@ Additional fields by trigger:
 Use XML tags for data Claude should parse:
 
 ```bash
-echo "<recent-events>"
-echo "$events"
-echo "</recent-events>"
+echo "<build-status>"
+echo "$status"
+echo "</build-status>"
 ```
 
 ### Status Messages
@@ -179,21 +179,6 @@ if [[ "$cwd" == */.worktrees/* ]]; then
 fi
 ```
 
-## Event Bus Integration
-
-Source the shared library rather than repeating the setup. It loads `~/.extra`, and `eb` runs the CLI against `AGENT_EVENT_BUS_URL` when that's set:
-
-```bash
-# shellcheck source=lib/eventbus.sh
-source "${0%/*}/lib/eventbus.sh"
-INPUT=$(cat)
-eb_have_deps || exit 0
-
-repo=$(eb_repo_name "$cwd")
-eb publish --type "event_type" --payload "message" --session-id "$session_id" --channel "repo:$repo"
-eb events --resume --session-id "$session_id"   # incremental
-```
-
 ## Testing
 
 Run `make test-hooks` to test all hooks. Tests verify:
@@ -234,11 +219,6 @@ Claude Code has more (PostCompact, MessageDisplay, CwdChanged, FileChanged, Perm
 ## Reference
 
 See existing hooks in `home/.claude/hooks/` for examples:
-- `session-start.sh` - Event bus registration, zellij tab rename
-- `session-end.sh` - Cleanup
-- `prompt-events.sh` - Incremental event polling
+- `session-start.sh` - Zellij tab rename
 - `zj-status.sh` - Visual state indicator (zjstatus notification)
-- `pre-compact.sh` - WIP checkpointing
 - `notification.sh` - Notification → zjstatus bridge with icon mapping
-- `post-tool-failure.sh` - Recurring-error detection, feedback via `hookSpecificOutput.additionalContext`
-- `drain-directed-events.sh` - Stop hook that blocks via the JSON `decision` field

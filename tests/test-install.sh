@@ -131,7 +131,7 @@ check "links every file in home/, replacing existing ones" home_files_linked "$H
 check "leaves no dangling links" no_dangling_links "$H"
 check "links the themes" themes_linked "$H"
 check "downloads the zellij plugins" test -s "$H/.config/zellij/plugins/zjstatus.wasm"
-check "points at the gateway's event bus" grep -q '"AGENT_EVENT_BUS_URL": "https://' "$H/.claude/settings.local.json"
+check "points at the gateway's session analytics" grep -q '"AGENT_SESSION_ANALYTICS_URL": "https://' "$H/.claude/settings.local.json"
 check "registers the gateway's Obsidian server" grep -q 'claude mcp add .*https://.*/obsidian-mcp' "$WORK/calls"
 check "registers the Antigravity servers" test "$(grep -c "agy mcp add" "$WORK/calls")" == 2
 check "installs the LaunchAgents" agents_installed "$H" com.evansenter.trim-logs com.user.cargo-sweep

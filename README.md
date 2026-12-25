@@ -48,8 +48,6 @@ Minimal macOS/Linux dotfiles for a modern terminal setup with Catppuccin Mocha t
 | `/pr-create` | Commit changes and create/update a PR |
 | `/pr-review` | Review code via local analysis or remote reviewer comments |
 | `/watch-ci` | Monitor CI in background with notification when complete |
-| `/event-bus-status` | Overview of active sessions and recent events |
-| `/broadcast` | Send message to other Claude Code sessions |
 | `/session-dump` | Dump recent conversation to file |
 | `/rfc-create` | Create RFC-style issues with structured analysis |
 | `/rfc-respond` | Respond to RFC-style issues |

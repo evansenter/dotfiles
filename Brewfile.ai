@@ -1,7 +1,7 @@
 # Brewfile.ai - AI assistant dependencies
 # Installed conditionally via bootstrap.sh
 
-# Mesh VPN (event bus, MCP services)
+# Mesh VPN (MCP services)
 cask "tailscale-app"
 
 # Claude Code

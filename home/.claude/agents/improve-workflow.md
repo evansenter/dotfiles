@@ -28,7 +28,6 @@ If nothing stands out, stop and say so — don't run more queries to fill a repo
 - **Permission gaps** — `get_permission_gaps(days=1, min_count=2)`: commands the user approved repeatedly that belong in the allowlist (ignore shell builtins).
 - **Errors** — only if the error rate is above 5%: `get_error_details(days=1, limit=10)`. Which commands, hooks, or scripts fail, and are they fixable? For patterns recurring 3+ times across sessions (`get_error_details(days=7, limit=20)`), record a memory (step 4), at most 3 per run, highest count first.
 - **Loop opportunities** — from data already fetched: a fix-verify cycle with a checkable stop condition → `/goal <condition>`; timed polling of an external system → `/loop <interval>` or an event source; the same maintenance task across sessions → a `/schedule` Routine. Report one only if you can name the exact stop condition or schedule.
-- **Cross-session gotchas** — only if insights show `has_bus_events: true`: `mcp__agent-event-bus__get_events(event_types=["gotcha_discovered", "pattern_found", "improvement_suggested"], limit=5, order="desc")`, and check whether any are unaddressed.
 
 If an MCP call hits a token limit, retry once with a smaller `limit` and `days`, then note the gap and move on.
 
@@ -64,4 +63,4 @@ metadata:
 **How to apply:** <when this guidance kicks in>
 ```
 
-Add a one-line pointer to `MEMORY.md`. Publish `gotcha_discovered` to the event bus only for something novel and actionable.
+Add a one-line pointer to `MEMORY.md`.

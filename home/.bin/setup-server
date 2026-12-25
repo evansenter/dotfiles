@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Set up this Mac's agent services from scratch, or repair a partial setup.
 #
-# Covers what bootstrap.sh leaves out: the event bus, session analytics
-# and the Tailscale paths other machines use. Run bootstrap.sh first.
+# Covers what bootstrap.sh leaves out: session analytics and
+# the Tailscale paths other machines use. Run bootstrap.sh first.
 # Safe to run again: anything already in place is left alone, not restarted.
 
 set -euo pipefail
@@ -40,26 +40,24 @@ if ! tailscale status >/dev/null 2>&1; then
     exit 1
 fi
 
-# The services create an empty database when they find none, and a restored one
+# The service creates an empty database when it finds none, and a restored one
 # can't be merged in afterwards, so ask before that happens.
-for name in agent-event-bus agent-session-analytics; do
-    db="$contrib/$name/data.db"
-    [[ -e "$db" ]] && continue
+name=agent-session-analytics
+db="$contrib/$name/data.db"
+if [[ ! -e "$db" ]]; then
     echo "No existing data for $name at $db."
     echo "To keep your history, restore that file from Time Machine before going on."
     read -r -p "Start $name with an empty database? [y/N] " reply || reply=""
     [[ "$reply" == [yY]* ]] || { echo "Stopped. Nothing was installed."; exit 1; }
-done
+fi
 
-for name in agent-event-bus agent-session-analytics; do
-    if [[ -d "$projects/$name" ]]; then
-        echo "ok        $projects/$name"
-    else
-        echo "cloning   $name"
-        mkdir -p "$projects"
-        git clone -q "https://github.com/evansenter/$name.git" "$projects/$name"
-    fi
-done
+if [[ -d "$projects/$name" ]]; then
+    echo "ok        $projects/$name"
+else
+    echo "cloning   $name"
+    mkdir -p "$projects"
+    git clone -q "https://github.com/evansenter/$name.git" "$projects/$name"
+fi
 
 # install_service LABEL REPO COMMAND...: run COMMAND in REPO unless LABEL is loaded
 install_service() {
@@ -73,7 +71,6 @@ install_service() {
     (cd "$projects/$repo" && "$@")
 }
 
-install_service com.evansenter.agent-event-bus agent-event-bus make install-server
 install_service com.evansenter.agent-session-analytics agent-session-analytics make install-server
 # Not part of install-server: without it, this Mac's own sessions are never recorded
 install_service com.evansenter.agent-session-analytics-push agent-session-analytics \
@@ -89,7 +86,6 @@ serve() {
         tailscale serve --bg --set-path "$1" "$2" >/dev/null
     fi
 }
-serve /agent-event-bus http://localhost:8080
 serve /agent-session-analytics http://localhost:8081
 serve /obsidian-mcp http://127.0.0.1:3010
 

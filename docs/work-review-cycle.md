@@ -29,7 +29,7 @@ A guided development workflow for Claude Code that takes a task from issue to me
 
 ### 1. Start Work (`/work <issue>`)
 
-Parses the input (issue number, URL, event bus ID, or description), fetches context, and presents a scope proposal. Numbers are checked as GitHub issues first, then event bus events — so `/work 2883` on a `test_flaky` event works without manually explaining context. Optionally runs **guided development** — a multi-phase process:
+Parses the input (issue number, URL, or description), fetches context, and presents a scope proposal. Optionally runs **guided development** — a multi-phase process:
 
 1. **Explore** — Read the code the change touches (one `Explore` agent only for wide searches)
 2. **Clarify** — Resolve open questions with you (edge cases, integration points, scope)
@@ -41,7 +41,7 @@ Creates a task list with `[work:ID]` prefix and checkpoint tasks (review, PR, CI
 
 ### 2. Implement
 
-Work through tasks. The task list tracks progress. WIP state is automatically checkpointed by the `PreCompact` hook before context compaction — sessions can resume with `/work --attach`.
+Work through tasks. The task list tracks progress. Another session can pick the PR up with `/work --attach`.
 
 ### 3. Self-Review (`/pr-review local`)
 
@@ -130,12 +130,6 @@ Because the review runs on every push, and the author's answer to a review *is* 
 
 **A green `claude-review` check does not always mean a review happened.** The action refuses to run when the workflow file on the PR differs from the copy on the default branch — a security control, since a PR that can rewrite the workflow could otherwise direct the reviewer while it holds the token. It logs `Skipping action due to workflow validation` and exits **success**, so on any PR that edits `.github/workflows/claude*.yml` the check goes green in ~10s without reviewing anything. Check for an actual review verdict (`gh pr view --json reviews`) rather than trusting the check, and expect the first PR that adds these workflows to a new repo to behave the same way.
 
-## Event Bus Integration
-
-`wip_checkpoint` events are saved automatically before context compaction, so a session can pick up where it left off.
-
-Sessions register on startup. Other sessions can see active work via `/event-bus-status` and send messages via `/broadcast`.
-
 ## Porting to Other Projects
 
 ### What's shared vs repo-specific
@@ -145,7 +139,7 @@ Most of the workflow lives in `~/.claude/` which is symlinked by `bootstrap.sh` 
 | Component | Location | Shared? |
 |-----------|----------|---------|
 | Commands (`/work`, `/pr-review`, etc.) | `~/.claude/commands/` | Yes — via dotfiles symlink |
-| Hooks (session-start, pre-compact, etc.) | `~/.claude/hooks/` | Yes — via dotfiles symlink |
+| Hooks (session-start, notification, etc.) | `~/.claude/hooks/` | Yes — via dotfiles symlink |
 | Skills (shell-scripting, hook-authoring, etc.) | `~/.claude/skills/` | Yes — via dotfiles symlink |
 | Agents (audit-*, summarize-work, etc.) | `~/.claude/agents/` | Yes — via dotfiles symlink |
 | Plugins (explanatory-output-style, LSP servers) | `~/.claude/settings.json` | Yes — via dotfiles symlink |
@@ -184,7 +178,6 @@ After running `bootstrap.sh` (which sets up the shared components):
 
 | Component | Purpose | Required? |
 |-----------|---------|-----------|
-| Event bus | Cross-session coordination, WIP checkpoints | Optional (gracefully degrades) |
 | Session analytics | Grounded reflection metrics | Optional |
 | `claude-code-action` | CI review bot | Required for automated review |
 | Branch protection | Review gating | Recommended |
