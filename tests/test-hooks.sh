@@ -79,8 +79,6 @@ elif [[ "$*" == *".task_subject"* ]]; then
     echo "$input" | grep -o '"task_subject":"[^"]*"' | cut -d'"' -f4 || echo ""
 elif [[ "$*" == *".task_description"* ]]; then
     echo "$input" | grep -o '"task_description":"[^"]*"' | cut -d'"' -f4 || echo ""
-elif [[ "$*" == *".teammate_name"* ]]; then
-    echo "$input" | grep -o '"teammate_name":"[^"]*"' | cut -d'"' -f4 || echo ""
 elif [[ "$*" == *".team_name"* ]]; then
     echo "$input" | grep -o '"team_name":"[^"]*"' | cut -d'"' -f4 || echo ""
 elif [[ "$*" == *".notification_type"* ]]; then
@@ -1037,117 +1035,6 @@ test_notification_malformed_json_exit_zero() {
 }
 
 # ============================================================================
-# teammate-idle.sh tests
-# ============================================================================
-
-test_teammate_idle_syntax() {
-    bash -n "$HOOKS_DIR/teammate-idle.sh"
-}
-
-test_teammate_idle_graceful_no_jq() {
-    local MINIMAL_PATH="/bin:/usr/bin"
-    local exit_code=0
-    echo '{"session_id":"test-123","cwd":"/tmp"}' | \
-        env -i PATH="$MINIMAL_PATH" HOME="$HOME" \
-        bash "$HOOKS_DIR/teammate-idle.sh" >/dev/null 2>&1 || exit_code=$?
-
-    [[ $exit_code -eq 0 ]]
-}
-
-test_teammate_idle_graceful_no_cli() {
-    local exit_code=0
-    echo '{"session_id":"test-123","cwd":"/tmp"}' | \
-        bash "$HOOKS_DIR/teammate-idle.sh" >/dev/null 2>&1 || exit_code=$?
-
-    # Must always exit 0 (exit 2 would keep teammate working)
-    [[ $exit_code -eq 0 ]]
-}
-
-test_teammate_idle_happy_path() {
-    setup_mock_event_bus_cli
-
-    local exit_code=0
-    echo '{"session_id":"test-session","cwd":"/tmp","teammate_name":"worker","team_name":"my-team"}' | \
-        bash "$HOOKS_DIR/teammate-idle.sh" >/dev/null 2>&1 || exit_code=$?
-
-    [[ $exit_code -eq 0 ]]
-}
-
-# ============================================================================
-# task-created.sh tests
-# ============================================================================
-
-test_task_created_syntax() {
-    bash -n "$HOOKS_DIR/task-created.sh"
-}
-
-test_task_created_graceful_no_jq() {
-    local MINIMAL_PATH="/bin:/usr/bin"
-    local exit_code=0
-    echo '{"session_id":"test-123","cwd":"/tmp"}' | \
-        env -i PATH="$MINIMAL_PATH" HOME="$HOME" \
-        bash "$HOOKS_DIR/task-created.sh" >/dev/null 2>&1 || exit_code=$?
-
-    [[ $exit_code -eq 0 ]]
-}
-
-test_task_created_graceful_no_cli() {
-    local exit_code=0
-    echo '{"session_id":"test-123","cwd":"/tmp"}' | \
-        bash "$HOOKS_DIR/task-created.sh" >/dev/null 2>&1 || exit_code=$?
-
-    # Must always exit 0 (exit 2 would prevent task creation)
-    [[ $exit_code -eq 0 ]]
-}
-
-test_task_created_happy_path() {
-    setup_mock_event_bus_cli
-
-    local exit_code=0
-    echo '{"session_id":"test-session","cwd":"/tmp","task_id":"task-1","task_subject":"Fix auth bug","teammate_name":"implementer"}' | \
-        bash "$HOOKS_DIR/task-created.sh" >/dev/null 2>&1 || exit_code=$?
-
-    [[ $exit_code -eq 0 ]]
-}
-
-# ============================================================================
-# task-completed.sh tests
-# ============================================================================
-
-test_task_completed_syntax() {
-    bash -n "$HOOKS_DIR/task-completed.sh"
-}
-
-test_task_completed_graceful_no_jq() {
-    local MINIMAL_PATH="/bin:/usr/bin"
-    local exit_code=0
-    echo '{"session_id":"test-123","cwd":"/tmp"}' | \
-        env -i PATH="$MINIMAL_PATH" HOME="$HOME" \
-        bash "$HOOKS_DIR/task-completed.sh" >/dev/null 2>&1 || exit_code=$?
-
-    [[ $exit_code -eq 0 ]]
-}
-
-test_task_completed_graceful_no_cli() {
-    local exit_code=0
-    echo '{"session_id":"test-123","cwd":"/tmp"}' | \
-        bash "$HOOKS_DIR/task-completed.sh" >/dev/null 2>&1 || exit_code=$?
-
-    # Must always exit 0 (exit 2 would prevent task completion)
-    [[ $exit_code -eq 0 ]]
-}
-
-test_task_completed_happy_path() {
-    setup_mock_event_bus_cli
-
-    local exit_code=0
-    echo '{"session_id":"test-session","cwd":"/tmp","task_id":"task-1","task_subject":"Fix auth bug","teammate_name":"implementer"}' | \
-        bash "$HOOKS_DIR/task-completed.sh" >/dev/null 2>&1 || exit_code=$?
-
-    [[ $exit_code -eq 0 ]]
-}
-
-# ============================================================================
 # post-tool-failure.sh tests
 # ============================================================================
 
@@ -1197,56 +1084,46 @@ test_post_tool_failure_skips_benign_grep() {
     [[ $exit_code -eq 0 ]] && [[ -z "$output" ]]
 }
 
-test_post_tool_failure_happy_path() {
-    setup_mock_event_bus_cli
-
-    local exit_code=0
-    echo '{"session_id":"test-session","cwd":"/tmp","tool_name":"Bash","error":"Command exited with non-zero status code 1"}' | \
-        bash "$HOOKS_DIR/post-tool-failure.sh" >/dev/null 2>&1 || exit_code=$?
-
-    # Should exit 0 (publishes event, but mock events won't hit threshold)
-    [[ $exit_code -eq 0 ]]
-}
-
-test_post_tool_failure_outputs_context_at_threshold() {
-    # Create a mock CLI that returns 3+ matching events for the signature
+# Usage: _run_post_tool_failure PAYLOAD...: fails with $'Exit code 1\nboom'
+# while the bus holds those error_pattern payloads.
+_run_post_tool_failure() {
+    local jq; jq="$(_real_jq_path)/jq"
+    MOCK_EVENTS=$("$jq" -n '{events: [$ARGS.positional[] | {event_type: "error_pattern", payload: .}]}' --args "$@")
+    export MOCK_EVENTS
     cat > "$TEST_TMP/bin/agent-event-bus-cli" << 'MOCK_CLI'
 #!/bin/bash
-while [[ "$1" == --* ]]; do case "$1" in --url) shift 2 ;; *) shift ;; esac; done
+while [[ "$1" == --url ]]; do shift 2; done
 case "$1" in
-    publish)
-        echo '{"event_id":999}'
-        ;;
-    events)
-        # Return 3 matching events with the same signature
-        echo "[101] error_pattern (repo:dotfiles)"
-        echo "    Bash:Command exited with non-zero status code 1"
-        echo "    from: session-1 at 2026-03-30T10:00:00"
-        echo "[102] error_pattern (repo:dotfiles)"
-        echo "    Bash:Command exited with non-zero status code 1"
-        echo "    from: session-2 at 2026-03-30T11:00:00"
-        echo "[103] error_pattern (repo:dotfiles)"
-        echo "    Bash:Command exited with non-zero status code 1"
-        echo "    from: session-3 at 2026-03-30T12:00:00"
-        ;;
-    *) echo '{}' ;;
+    publish) echo '{"event_id":999}' ;;
+    events) printf '%s' "$MOCK_EVENTS" ;;
 esac
 MOCK_CLI
     chmod +x "$TEST_TMP/bin/agent-event-bus-cli"
+    echo '{"session_id":"s","cwd":"/tmp","tool_name":"Bash","error":"Exit code 1\nboom"}' |
+        PATH="$(_real_jq_path):$PATH" bash "$HOOKS_DIR/post-tool-failure.sh"
+}
 
-    # This test needs real jq for JSON construction (jq -n --arg).
-    # Prepend standard jq locations before $TEST_TMP/bin in PATH.
+test_post_tool_failure_outputs_context_at_threshold() {
+    # Exactly one JSON object in the shape Claude Code accepts: it drops the
+    # context if anything else is on stdout.
+    local sig=$'Bash:Exit code 1\nboom'
+    _run_post_tool_failure "$sig" "$sig" "$sig" | "$(_real_jq_path)/jq" -se '
+        length == 1 and (.[0].hookSpecificOutput
+            | .hookEventName == "PostToolUseFailure"
+                and (.additionalContext | contains("Recurring error (3 ")))' >/dev/null
+}
+
+test_post_tool_failure_silent_below_threshold() {
+    local sig=$'Bash:Exit code 1\nboom' output
+    output=$(_run_post_tool_failure "$sig" "$sig") || return 1
+    [[ -z "$output" ]]
+}
+
+test_post_tool_failure_silent_for_different_errors() {
+    # Same first line, different error
     local output
-    local exit_code=0
-    output=$(echo '{"session_id":"test-session","cwd":"/tmp","tool_name":"Bash","error":"Command exited with non-zero status code 1"}' | \
-        PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:$PATH" \
-        bash "$HOOKS_DIR/post-tool-failure.sh" 2>&1) || exit_code=$?
-
-    # Should output valid JSON with additionalContext when threshold met
-    [[ $exit_code -eq 0 ]] && \
-    [[ "$output" == *"hookSpecificOutput"* ]] && \
-    [[ "$output" == *"additionalContext"* ]] && \
-    [[ "$output" == *"Recurring error"* ]]
+    output=$(_run_post_tool_failure $'Bash:Exit code 1\nboom' $'Bash:Exit code 1\nother' $'Bash:Exit code 1\nthird') || return 1
+    [[ -z "$output" ]]
 }
 
 # The mock jq in setup_test_env doesn't implement -s/slurp or match()/scan()
@@ -1260,13 +1137,47 @@ _real_jq_path() {
 }
 
 # ============================================================================
+# lib/eventbus.sh tests
+# ============================================================================
+
+_with_lib() { # SNIPPET: runs it with the library loaded and a HOME without ~/.extra
+    HOME="$TEST_TMP" bash -c 'set -euo pipefail; source "$1"; eval "$2"' _ "$HOOKS_DIR/lib/eventbus.sh" "$1"
+}
+
+test_lib_repo_name() {
+    # The real git, not an earlier test's mock
+    local PATH="${PATH#"$TEST_TMP/bin:"}"
+    local base="$TEST_TMP/names" git="git -c user.name=t -c user.email=t@example.invalid"
+    mkdir -p "$base/plain" "$base/myrepo/sub"
+    git -C "$base/myrepo" init -q &&
+        (cd "$base/myrepo" && $git commit -q --allow-empty -m x) &&
+        git -C "$base/myrepo" worktree add -q "$base/feature" >/dev/null 2>&1 || return 1
+    [[ "$(_with_lib "eb_repo_name '$base/myrepo'")" == myrepo ]] &&
+        [[ "$(_with_lib "eb_repo_name '$base/myrepo/sub'")" == myrepo ]] &&
+        [[ "$(_with_lib "eb_repo_name '$base/feature'")" == myrepo ]] &&
+        [[ "$(_with_lib "eb_repo_name '$base/plain'")" == plain ]] &&
+        [[ "$(_with_lib "eb_repo_name '$base/deleted'")" == deleted ]]
+}
+
+test_lib_eb_uses_url() {
+    local stub='agent-event-bus-cli() { echo "$*"; }; '
+    [[ "$(unset AGENT_EVENT_BUS_URL; _with_lib "$stub eb events")" == "events" ]] &&
+        [[ "$(AGENT_EVENT_BUS_URL=http://x _with_lib "$stub eb events")" == "--url http://x events" ]]
+}
+
+test_hooks_use_the_lib() {
+    # A direct CLI call would ignore AGENT_EVENT_BUS_URL on machines that need it
+    ! grep -nE '^[^#]*agent-event-bus-cli +[^&]' "$HOOKS_DIR"/*.sh | grep -vE 'command -v|echo '
+}
+
+# ============================================================================
 # drain-directed-events.sh tests (Stop hook)
 # ============================================================================
 #
 # This hook peeks the bus (non-consuming), classifies DIRECTED events
 # (channel == session:<id>, or help_needed on repo:<name>), and blocks once
 # surfacing all peeked events when any directed event waits. It uses the
-# eventbus-collect.sh lib (shared with prompt-events.sh).
+# eventbus.sh lib (shared with prompt-events.sh).
 #
 # Its jq classification filter (select/length over .events[]) needs REAL jq,
 # not the setup_test_env mock. Tests that exercise the block path therefore
@@ -1541,14 +1452,14 @@ test_drain_directed_blocks_on_help_needed_repo() {
 test_eventbus_lib_uses_client_side_exclude() {
     # The drain lib must KEEP the client-side denylist: its bounded consume
     # relies on --exclude filtering client-side so peek and consume agree on
-    # the same raw event window (see the rationale in lib/eventbus-collect.sh).
+    # the same raw event window (see the rationale in lib/eventbus.sh).
     # A "unification" onto server-side --min-level would silently break that.
     setup_mock_drain_cli
 
     local args_file="$TEST_TMP/drain-events-args"
     rm -f "$args_file"
     MOCK_EVENTS_ARGS_FILE="$args_file" bash -c '
-        source "'"$HOOKS_DIR"'/lib/eventbus-collect.sh"
+        source "'"$HOOKS_DIR"'/lib/eventbus.sh"
         eb_fetch_events "sess-1" consume text asc
     ' >/dev/null 2>&1 || true
 
@@ -1639,35 +1550,21 @@ main() {
     run_test "graceful degradation (malformed JSON)" "test_notification_malformed_json_exit_zero"
     echo ""
 
-    echo "=== teammate-idle.sh ==="
-    run_test "syntax check" "test_teammate_idle_syntax"
-    run_test "graceful degradation (no jq)" "test_teammate_idle_graceful_no_jq"
-    run_test "graceful degradation (no agent-event-bus-cli)" "test_teammate_idle_graceful_no_cli"
-    run_test "integration: happy path" "test_teammate_idle_happy_path"
-    echo ""
-
-    echo "=== task-created.sh ==="
-    run_test "syntax check" "test_task_created_syntax"
-    run_test "graceful degradation (no jq)" "test_task_created_graceful_no_jq"
-    run_test "graceful degradation (no agent-event-bus-cli)" "test_task_created_graceful_no_cli"
-    run_test "integration: happy path" "test_task_created_happy_path"
-    echo ""
-
-    echo "=== task-completed.sh ==="
-    run_test "syntax check" "test_task_completed_syntax"
-    run_test "graceful degradation (no jq)" "test_task_completed_graceful_no_jq"
-    run_test "graceful degradation (no agent-event-bus-cli)" "test_task_completed_graceful_no_cli"
-    run_test "integration: happy path" "test_task_completed_happy_path"
-    echo ""
-
     echo "=== post-tool-failure.sh ==="
     run_test "syntax check" "test_post_tool_failure_syntax"
     run_test "graceful degradation (no jq)" "test_post_tool_failure_graceful_no_jq"
     run_test "graceful degradation (no agent-event-bus-cli)" "test_post_tool_failure_graceful_no_cli"
     run_test "skips interrupt errors" "test_post_tool_failure_skips_interrupt"
     run_test "skips benign grep errors" "test_post_tool_failure_skips_benign_grep"
-    run_test "integration: happy path (below threshold)" "test_post_tool_failure_happy_path"
+    run_test "integration: silent below threshold" "test_post_tool_failure_silent_below_threshold"
     run_test "integration: outputs additionalContext at threshold" "test_post_tool_failure_outputs_context_at_threshold"
+    run_test "integration: silent when only the first line matches" "test_post_tool_failure_silent_for_different_errors"
+    echo ""
+
+    echo "=== lib/eventbus.sh ==="
+    run_test "repo name: repo, subfolder, worktree, plain and missing folders" "test_lib_repo_name"
+    run_test "eb passes AGENT_EVENT_BUS_URL" "test_lib_eb_uses_url"
+    run_test "hooks call the CLI only through eb" "test_hooks_use_the_lib"
     echo ""
 
     echo "=== drain-directed-events.sh ==="

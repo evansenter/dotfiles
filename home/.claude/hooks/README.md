@@ -23,14 +23,6 @@ Session Start
 │      ▼                              │
 │  Claude processes...                │
 │      │                              │
-│      ├── TaskCreated hook           │
-│      │   - task-created.sh          │
-│      │   (publishes to event bus)   │
-│      │                              │
-│      ├── TaskCompleted hook         │
-│      │   - task-completed.sh        │
-│      │   (publishes to event bus)   │
-│      │                              │
 │      ├── PostToolUseFailure hook    │
 │      │   - post-tool-failure.sh     │
 │      │   (detects recurring errors) │
@@ -56,11 +48,7 @@ Session Start
     │   - Checkpoints WIP state to event bus
     │
     ▼
-Session End / Agent Teams
-    │
-    ├── TeammateIdle hook (teammate-idle.sh)
-    │   - Publishes teammate_idle to event bus
-    │   - Fires when a teammate has no work
+Session End
     │
     └── SessionEnd hook (session-end.sh)
         - Unregisters from event bus
@@ -113,7 +101,7 @@ Session End / Agent Teams
 
 **Output:** New events in `<recent-events>` tags (only if new events exist)
 
-**Shared lib:** Uses `lib/eventbus-collect.sh` for `~/.extra`/`AGENT_EVENT_BUS_URL` handling, the canonical `EB_EXCLUDE` denylist, and the `eb_fetch_events` wrapper — the same code path as `drain-directed-events.sh`, so the two hooks cannot diverge. See [Event-drain architecture](#event-drain-architecture).
+**Shared lib:** Uses `lib/eventbus.sh` for `~/.extra`/`AGENT_EVENT_BUS_URL` handling, the canonical `EB_EXCLUDE` denylist, and the `eb_fetch_events` wrapper — the same code path as `drain-directed-events.sh`, so the two hooks cannot diverge. See [Event-drain architecture](#event-drain-architecture).
 
 ---
 
@@ -157,57 +145,6 @@ Session End / Agent Teams
 **Input JSON fields:** `session_id`, `transcript_path`, `cwd`, `trigger`
 
 **Output:** Confirmation message
-
----
-
-### teammate-idle.sh
-**Trigger:** `TeammateIdle` (Agent Teams)
-
-**Purpose:** Broadcast when a teammate agent has no work, enabling coordination visibility.
-
-**Actions:**
-1. Parse teammate name and team from stdin JSON
-2. Publish `teammate_idle` event to event bus on `repo:<name>` channel
-
-**Input JSON fields:** `session_id`, `transcript_path`, `cwd`, `permission_mode`, `teammate_name`, `team_name`
-
-**Output:** None (side-effect only)
-
-**Exit code:** Must be 0. Exit code 2 would keep the teammate working instead of going idle.
-
----
-
-### task-created.sh
-**Trigger:** `TaskCreated` — fires whenever a task is created via the `TaskCreate` tool (solo sessions and Agent Teams alike; `teammate_name`/`team_name` are empty outside teams)
-
-**Purpose:** Broadcast task creation for cross-agent visibility.
-
-**Actions:**
-1. Parse task subject and teammate from stdin JSON
-2. Publish `task_created` event to event bus on `repo:<name>` channel
-
-**Input JSON fields:** `session_id`, `transcript_path`, `cwd`, `permission_mode`, `task_id`, `task_subject`, `task_description`, `teammate_name`, `team_name`
-
-**Output:** None (side-effect only)
-
-**Exit code:** Must be 0. Exit code 2 would prevent the task from being created.
-
----
-
-### task-completed.sh
-**Trigger:** `TaskCompleted` — fires whenever a task is marked complete (solo sessions and Agent Teams alike; `teammate_name`/`team_name` are empty outside teams)
-
-**Purpose:** Broadcast task completion for coordination.
-
-**Actions:**
-1. Parse task subject and teammate from stdin JSON
-2. Publish `task_completed` event to event bus on `repo:<name>` channel
-
-**Input JSON fields:** `session_id`, `transcript_path`, `cwd`, `permission_mode`, `task_id`, `task_subject`, `task_description`, `teammate_name`, `team_name`
-
-**Output:** None (side-effect only)
-
-**Exit code:** Must be 0. Exit code 2 would prevent the task from being marked complete.
 
 ---
 
@@ -266,7 +203,7 @@ See [Event-drain architecture](#event-drain-architecture) for the shared-lib des
 1. Skip benign errors (interrupts, expected exploration failures)
 2. Build pattern signature from tool name + error prefix (80 chars)
 3. Publish `error_pattern` event to event bus on `repo:<name>` channel
-4. Query event bus for matching recent events
+4. Query event bus for recent events with exactly the same signature
 5. If ≥3 matches: output JSON with `additionalContext` for Claude
 
 **Input JSON fields:** `session_id`, `cwd`, `tool_name`, `tool_input`, `error`, `is_interrupt`
@@ -287,18 +224,20 @@ with `--min-level info` (non-consuming read, so a coarser filter only costs
 noise), while both drain-path hooks keep the client-side `EB_EXCLUDE` denylist:
 the drain *consumes* exactly the window it peeked, and a server-side filter
 would advance the cursor past events the client never saw. See the rationale
-comment in `lib/eventbus-collect.sh` before "unifying" the drain onto
+comment in `lib/eventbus.sh` before "unifying" the drain onto
 `--min-level` (agent-event-bus#134 tracks the cursor-ack primitive that would
 make that safe).
 
-### Shared library (`lib/eventbus-collect.sh`)
+### Shared library (`lib/eventbus.sh`)
 
-Both hooks `source "$(dirname "$0")/lib/eventbus-collect.sh"` so they **cannot diverge**. It is the single source of truth for:
+Every hook that uses the event bus runs `source "${0%/*}/lib/eventbus.sh"` instead of repeating the setup. (`${0%/*}` rather than `dirname`, so it works before any dependency check.) It provides:
 
-- `~/.extra` sourcing + `AGENT_EVENT_BUS_URL` → `EB_URL_ARGS` (one fetch path).
-- `EB_EXCLUDE` — one canonical denylist of noisy event types.
+- `~/.extra` sourcing.
+- `eb` — `agent-event-bus-cli`, pointed at `AGENT_EVENT_BUS_URL` when that's set. Use it instead of calling the CLI directly.
 - `eb_have_deps` — graceful-degradation guard (`agent-event-bus-cli` AND `jq`).
-- `eb_fetch_events SESSION_ID PEEK FORMAT ORDER` — thin wrapper over `agent-event-bus-cli events`, always `--resume`. `peek`→`--peek` (non-consuming); `json`→`--json`.
+- `eb_repo_name DIR` — the `<name>` in `repo:<name>`; a worktree gives its main repo's name.
+- `EB_EXCLUDE` — one canonical denylist of noisy event types.
+- `eb_fetch_events SESSION_ID PEEK FORMAT ORDER` — the incremental read, always `--resume`. `peek`→`--peek` (non-consuming); `json`→`--json`.
 
 Bootstrap symlinks the whole `hooks/` dir, so `lib/` rides along automatically.
 
@@ -322,7 +261,7 @@ The bus keeps **one high-water cursor per `session_id`**, shared by both hooks.
 - Must consume stdin (even if not used) to avoid broken pipe errors
 - Should use `set -euo pipefail` for safety
 - Should gracefully degrade if dependencies missing (jq, agent-event-bus-cli, zellij)
-- Source `~/.extra` if the hook needs user environment variables (e.g., `AGENT_EVENT_BUS_URL`)
+- Source `lib/eventbus.sh` if the hook uses the event bus; it loads `~/.extra` and handles `AGENT_EVENT_BUS_URL`
 
 ### Input Format
 All hooks receive JSON on stdin with at least:

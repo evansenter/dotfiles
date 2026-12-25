@@ -1,18 +1,18 @@
 #!/bin/bash
-# Shared agent-event-bus collection library.
+# Shared setup for every hook that talks to the agent-event-bus.
 #
-# Single source of truth for the two event-bus hooks so they CANNOT diverge:
-#   - prompt-events.sh         (UserPromptSubmit): consumes events, injects <recent-events>
-#   - drain-directed-events.sh (Stop):             peeks for directed events, surfaces+consumes
-#
-# This file is meant to be SOURCED, not executed. It provides:
-#   EB_URL_ARGS        array of --url args (empty if AGENT_EVENT_BUS_URL unset)
-#   EB_EXCLUDE         canonical denylist of noisy event types
+# This file is meant to be SOURCED, not executed. It loads ~/.extra and provides:
+#   eb                 func: agent-event-bus-cli, pointed at AGENT_EVENT_BUS_URL if set
 #   eb_have_deps       func: returns 0 iff agent-event-bus-cli AND jq are present
-#   eb_fetch_events    func: thin wrapper over `agent-event-bus-cli events`
+#   eb_repo_name       func: the repo name behind a directory, as used in repo:<name>
+#   eb_fetch_events    func: the incremental event read
+#   EB_EXCLUDE         canonical denylist of noisy event types
+#
+# The last two keep prompt-events.sh (consumes) and drain-directed-events.sh
+# (peeks, then consumes) from diverging.
 #
 # Symlink note: bootstrap symlinks the whole hooks/ dir, so lib/ rides along.
-# Hooks source this via: "$(dirname "$0")/lib/eventbus-collect.sh".
+# Hooks source this via: "${0%/*}/lib/eventbus.sh".
 #
 # Callers run under `set -euo pipefail`; this lib must be safe under it.
 
@@ -26,9 +26,28 @@ if [[ -f ~/.extra ]]; then
     set -eu
 fi
 
-# Build --url args from AGENT_EVENT_BUS_URL if set (e.g. remote Tailscale endpoint).
-EB_URL_ARGS=()
-[[ -n "${AGENT_EVENT_BUS_URL:-}" ]] && EB_URL_ARGS=(--url "$AGENT_EVENT_BUS_URL")
+# Run the CLI against AGENT_EVENT_BUS_URL if set (e.g. remote Tailscale endpoint).
+eb() {
+    if [[ -n "${AGENT_EVENT_BUS_URL:-}" ]]; then
+        agent-event-bus-cli --url "$AGENT_EVENT_BUS_URL" "$@"
+    else
+        agent-event-bus-cli "$@"
+    fi
+}
+
+# Usage: eb_repo_name DIR
+# Worktrees report their main repo's name. Falls back to the directory's name.
+eb_repo_name() {
+    local dir="$1" common top=""
+    # Absolute in worktrees, relative in regular repos
+    common=$(git -C "$dir" rev-parse --git-common-dir 2>/dev/null) || common=""
+    if [[ "$common" == /* ]]; then
+        top=$(dirname "$common")
+    elif [[ -n "$common" ]]; then
+        top=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || top=""
+    fi
+    basename "${top:-$dir}"
+}
 
 # Canonical denylist of noisy event types. Both hooks MUST use this one list.
 #
@@ -70,5 +89,5 @@ eb_fetch_events() {
     local flags=(--resume --session-id "$session_id" --order "$order" --exclude "$EB_EXCLUDE" --timeout 200 --limit "$limit")
     [[ "$peek" == "peek" ]] && flags+=(--peek)
     [[ "$format" == "json" ]] && flags+=(--json)
-    agent-event-bus-cli ${EB_URL_ARGS[@]+"${EB_URL_ARGS[@]}"} events "${flags[@]}" 2>/dev/null || true
+    eb events "${flags[@]}" 2>/dev/null || true
 }
