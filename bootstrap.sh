@@ -1416,45 +1416,6 @@ sync_dotfiles() {
 # Main Execution
 # ==============================================================================
 
-# Tests source this file to exercise individual functions. `return` is legal at
-# the top level of a sourced script and stops here, before any install work.
-#
-# The BASH_SOURCE test keeps this to genuinely-sourced runs. `return` from an
-# *executed* script is an error that set -e turns into an abort, so without it a
-# stray BOOTSTRAP_SOURCE_ONLY=1 in the environment would break a normal install —
-# including the re-exec'd process in pull_latest, which inherits the environment.
-if [[ "${BOOTSTRAP_SOURCE_ONLY:-}" == "1" && "${BASH_SOURCE[0]}" != "$0" ]]; then
-	return 0
-fi
-
-# Parse arguments
-FORCE=false
-PULL=false
-for arg in "$@"; do
-	case "$arg" in
-		--force|-f) FORCE=true ;;
-		--pull|-p) PULL=true ;;
-		--help|-h)
-			echo "Usage: ./bootstrap.sh [OPTIONS]"
-			echo ""
-			echo "Sync dotfiles (symlink home/ to ~)"
-			echo ""
-			echo "Options:"
-			echo "  -f, --force    Skip confirmation prompt"
-			echo "  -p, --pull     Also pull latest and install/update packages"
-			echo "  -h, --help     Show this help message"
-			echo ""
-			echo "Environment:"
-			echo "  INSTALL_AI=true|false         Opt in/out of AI assistant setup (Claude/agy"
-			echo "                                symlinks, MCP servers, Brewfile.ai) without a"
-			echo "                                TTY. Unset prompts, or skips on a non-TTY stdin."
-			echo "  INSTALL_TAILSCALE=true|false  Opt in/out of Tailscale setup on Linux/SteamOS"
-			echo "                                without a TTY. Unset prompts, or skips on a non-TTY stdin."
-			exit 0
-			;;
-	esac
-done
-
 # Apply macOS system defaults (faithful snapshot in home/.macos). Only on a full
 # `-p` install — it restarts Dock/Finder, so we don't run it on routine `-f` syncs.
 apply_macos_defaults() {
@@ -1466,25 +1427,67 @@ apply_macos_defaults() {
 	fi
 }
 
-# Pull, install, and update packages if requested
-if [[ "$PULL" == true ]]; then
-	pull_latest
-	install_packages
-	update_packages
-fi
+main() {
+	# Parse arguments
+	local FORCE=false PULL=false arg
+	for arg in "$@"; do
+		case "$arg" in
+			--force|-f) FORCE=true ;;
+			--pull|-p) PULL=true ;;
+			--help|-h)
+				echo "Usage: ./bootstrap.sh [OPTIONS]"
+				echo ""
+				echo "Sync dotfiles (symlink home/ to ~)"
+				echo ""
+				echo "Options:"
+				echo "  -f, --force    Skip confirmation prompt"
+				echo "  -p, --pull     Also pull latest and install/update packages"
+				echo "  -h, --help     Show this help message"
+				echo ""
+				echo "Environment:"
+				echo "  INSTALL_AI=true|false         Opt in/out of AI assistant setup (Claude/agy"
+				echo "                                symlinks, MCP servers, Brewfile.ai) without a"
+				echo "                                TTY. Unset prompts, or skips on a non-TTY stdin."
+				echo "  INSTALL_TAILSCALE=true|false  Opt in/out of Tailscale setup on Linux/SteamOS"
+				echo "                                without a TTY. Unset prompts, or skips on a non-TTY stdin."
+				exit 0
+				;;
+		esac
+	done
 
-# Run with or without confirmation
-if [[ "$FORCE" == true ]]; then
-	sync_dotfiles
-else
-	read -p "This will replace existing dotfiles with symlinks. Are you sure? (y/n) " -n 1 -r
-	echo ""
-	if [[ $REPLY =~ ^[Yy]$ ]]; then
-		sync_dotfiles
+	# Pull, install, and update packages if requested
+	if [[ "$PULL" == true ]]; then
+		pull_latest
+		install_packages
+		update_packages
 	fi
+
+	# Run with or without confirmation
+	if [[ "$FORCE" == true ]]; then
+		sync_dotfiles
+	else
+		read -p "This will replace existing dotfiles with symlinks. Are you sure? (y/n) " -n 1 -r
+		echo ""
+		if [[ $REPLY =~ ^[Yy]$ ]]; then
+			sync_dotfiles
+		fi
+	fi
+
+	# Apply macOS system defaults on a full install only (after symlinks are in place).
+	if [[ "$PULL" == true ]]; then
+		apply_macos_defaults
+	fi
+}
+
+# Tests source this file to exercise individual functions. `return` is legal at
+# the top level of a sourced script and stops here, before any install work.
+#
+# The BASH_SOURCE test keeps this to genuinely-sourced runs. `return` from an
+# *executed* script is an error that set -e turns into an abort, so without it a
+# stray BOOTSTRAP_SOURCE_ONLY=1 in the environment would break a normal install —
+# including the re-exec'd process in pull_latest, which inherits the environment.
+if [[ "${BOOTSTRAP_SOURCE_ONLY:-}" == "1" && "${BASH_SOURCE[0]}" != "$0" ]]; then
+	return 0
 fi
 
-# Apply macOS system defaults on a full install only (after symlinks are in place).
-if [[ "$PULL" == true ]]; then
-	apply_macos_defaults
-fi
+main "$@"
